@@ -11,8 +11,52 @@ const gradient = (() => {
   return tex;
 })();
 
-export function toon(color: THREE.ColorRepresentation, extra: THREE.MeshToonMaterialParameters = {}) {
-  return new THREE.MeshToonMaterial({ color, gradientMap: gradient, ...extra });
+/** Tessitura "pennellata": macchie morbide che danno un aspetto dipinto a mano. */
+export const brushTexture = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * 256, y = Math.random() * 256;
+    const w = 20 + Math.random() * 60, h = 4 + Math.random() * 10;
+    g.save();
+    g.translate(x, y);
+    g.rotate((Math.random() - 0.5) * 0.6);
+    const v = 215 + Math.floor(Math.random() * 40);
+    g.fillStyle = `rgba(${v},${v - 6},${v - 14},0.5)`;
+    g.beginPath();
+    g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+
+/** Luce di contorno calda (rim light) aggiunta al materiale toon, come nei render stilizzati. */
+function addRim(m: THREE.MeshToonMaterial, strength: number) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.rimStrength = { value: strength };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'uniform float rimStrength;\nvoid main() {')
+      .replace(
+        '#include <dithering_fragment>',
+        `float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        gl_FragColor.rgb += vec3(1.0, 0.92, 0.8) * rim * rimStrength;
+        #include <dithering_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => `rim${strength}`;
+}
+
+export function toon(color: THREE.ColorRepresentation, extra: THREE.MeshToonMaterialParameters = {}, rim = 0.22) {
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradient, ...extra });
+  if (rim > 0) addRim(m, rim);
+  return m;
 }
 
 const outlineMat = new THREE.MeshBasicMaterial({ color: 0x1b1418, side: THREE.BackSide });

@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { buildArena, PALETTE } from './arena';
+import { makeSky, Birds } from './sky';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ThirdPersonCamera } from './camera';
 import { Input } from './input';
 import { Player } from './player';
@@ -36,6 +41,17 @@ const sc = sun.shadow.camera;
 sc.left = sc.bottom = -40; sc.right = sc.top = 40; sc.near = 1; sc.far = 90;
 sun.shadow.bias = -0.0005;
 scene.add(sun);
+
+scene.add(makeSky());
+const birds = new Birds();
+scene.add(birds.group);
+
+// Bagliore (bloom) leggero sugli elementi luminosi: occhi, cristalli, fiamme
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
 
 const arena = buildArena();
 scene.add(arena.group);
@@ -376,6 +392,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 });
 
 // --- Loop principale ---
@@ -454,7 +471,8 @@ function frame(time?: number) {
   hud.update(dt);
   input.endFrame();
 
-  renderer.render(scene, camera);
+  birds.update(t);
+  composer.render();
   requestAnimationFrame(frame);
 }
 frame();

@@ -87,6 +87,10 @@ export class HeroModel {
       }
     } else {
       // capelli di fiamma e sciarpa
+      const cap = part(new THREE.SphereGeometry(0.29, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.1), look.hair, 0.02);
+      cap.position.y = 1.02;
+      cap.rotation.x = -0.35;
+      torso.add(cap);
       const flameCols = [0xff5a2a, 0xff9a3c, 0xffd26a];
       for (let i = 0; i < 5; i++) {
         const f = new THREE.Mesh(new THREE.ConeGeometry(0.12 - i * 0.012, 0.5 - i * 0.04, 6), new THREE.MeshBasicMaterial({ color: flameCols[i % 3] }));

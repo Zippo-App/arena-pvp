@@ -34,7 +34,13 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 1. ✅ **Base giocabile**: arena, telecamera in terza persona con mirino, movimento, salto, schivata, sparo, manichini da allenamento
 2. ✅ **Multiplayer tra amici**: lobby con codice stanza, fino a 6 giocatori, danni, morte e respawn, kill feed e classifica
 3. ✅ **Due eroi elementali**: Macigno (Terra) e Vampa (Fuoco)
-4. ⏳ **Stile grafico** cartoon definitivo
+4. ✅ **Stile grafico**: illuminazione cartoon con luce di contorno, contorni scuri, texture "pennellate", cielo caldo, bagliore sugli elementi luminosi, stendardi, rocce, erba, montagne e uccelli
+
+### Idee per dopo
+- Sostituire i modelli fatti di forme semplici con modelli 3D veri (da un artista o da strumenti AI image-to-3D), con animazioni
+- Suoni ed effetti sonori
+- Squadre 3 contro 3 e altre mappe
+- Altri eroi elementali (Acqua, Aria…)
 
 ## Eroi
 
@@ -79,7 +85,8 @@ Poi apri l'indirizzo che compare nel terminale.
 | `src/abilities.ts` | Abilità e ultimate |
 | `src/combat.ts` | Proiettili e manichini |
 | `src/physics.ts` | Collisioni con la mappa |
-| `src/toon.ts` | Materiali cartoon e contorni |
+| `src/toon.ts` | Materiali cartoon, luce di contorno, contorni, texture pennellata |
+| `src/sky.ts` | Cielo e uccelli |
 | `src/hud.ts` | Interfaccia (vita, mirino, danni, classifica) |
 | `src/net.ts` | Rete peer-to-peer e messaggi tra giocatori |
 | `src/remote.ts` | Gli altri giocatori visti da noi (movimento fluido, nome e vita) |

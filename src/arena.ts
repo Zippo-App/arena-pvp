@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { part, toon } from './toon';
+import { part, toon, brushTexture } from './toon';
 
 // Palette ispirata alla reference: pietra calda, legno rossiccio, blu polvere, accenti teal
 export const PALETTE = {
@@ -60,6 +60,7 @@ export function buildArena(): Arena {
   /** box con base a quota y */
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number, outline = 0.05) => {
     const m = part(new THREE.BoxGeometry(w, h, d), color, outline);
+    (m.material as THREE.MeshToonMaterial).map = brushTexture;
     m.position.set(x, y + h / 2, z);
     group.add(m);
     solids.push(m);
@@ -146,10 +147,125 @@ export function buildArena(): Arena {
     stairs(s * 18, s * -18, s, 0, 3, 3.2, PALETTE.stone);
   }
 
+  decorate(group, SIZE);
+
   const spawns = [
     new THREE.Vector3(-4, 1.2, 27), new THREE.Vector3(4, 1.2, 27), new THREE.Vector3(0, 1.2, 29),
     new THREE.Vector3(-4, 1.2, -27), new THREE.Vector3(4, 1.2, -27), new THREE.Vector3(0, 1.2, -29),
   ];
 
   return { group, colliders, solids, spawns };
+}
+
+/** stendardo di stoffa con il simbolo a spirale */
+function bannerTexture(bg: string, fg: string) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 128, 256);
+  g.fillStyle = 'rgba(0,0,0,0.15)';
+  g.fillRect(0, 0, 128, 18);
+  g.strokeStyle = fg;
+  g.lineWidth = 9;
+  g.lineCap = 'round';
+  g.beginPath();
+  for (let a = 0; a < Math.PI * 5; a += 0.1) {
+    const r = 4 + a * 3.2;
+    const x = 64 + Math.cos(a) * r, y = 120 + Math.sin(a) * r;
+    if (a === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  // coda a punta
+  g.fillStyle = bg;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Elementi solo decorativi (senza collisioni): stendardi, rocce, ciuffi d'erba, lanterne, montagne lontane. */
+function decorate(group: THREE.Group, SIZE: number) {
+  const rnd = (() => { let x = 12345; return () => ((x = (x * 16807) % 2147483647) / 2147483647); })();
+
+  // stendardi sulle mura interne, alternando i colori delle due "squadre"
+  const texA = bannerTexture('#6f8fae', '#f4ead8');
+  const texB = bannerTexture('#a8553c', '#f4ead8');
+  const geo = new THREE.PlaneGeometry(2, 4);
+  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    for (const off of [-20, 20]) {
+      const tex = nz > 0 || nx > 0 ? texA : texB;
+      const m = new THREE.Mesh(geo, toon(0xffffff, { map: tex, side: THREE.DoubleSide }, 0));
+      const wall = SIZE - 1.05;
+      m.position.set(nx !== 0 ? -nx * wall : off, 4.4, nz !== 0 ? -nz * wall : off);
+      m.rotation.y = Math.atan2(nx, nz);
+      m.castShadow = true;
+      group.add(m);
+      const rod = part(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), 0x5e3426, 0.02);
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set(0, 2.05, 0.02);
+      m.add(rod);
+    }
+  }
+
+  // rocce e ciuffi d'erba sparsi vicino ai bordi
+  const rockGeo = new THREE.DodecahedronGeometry(1);
+  const grassMat = toon(0x7f9a5a, {}, 0.15);
+  const grassGeo = new THREE.ConeGeometry(0.12, 0.7, 4);
+  for (let i = 0; i < 70; i++) {
+    const side = Math.floor(rnd() * 4);
+    const along = (rnd() * 2 - 1) * (SIZE - 3);
+    const inset = SIZE - 1.6 - rnd() * 2.5;
+    const x = side < 2 ? along : (side === 2 ? inset : -inset);
+    const z = side < 2 ? (side === 0 ? inset : -inset) : along;
+    if (i % 3 === 0) {
+      const r = part(rockGeo, rnd() > 0.5 ? 0x8e8478 : 0x9d9284, 0.03);
+      const sc = 0.3 + rnd() * 0.6;
+      r.scale.set(sc * (1 + rnd() * 0.5), sc * 0.7, sc);
+      r.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      r.position.set(x, sc * 0.3, z);
+      group.add(r);
+    } else {
+      const tuft = new THREE.Group();
+      for (let j = 0; j < 5; j++) {
+        const b = new THREE.Mesh(grassGeo, grassMat);
+        b.position.set((rnd() - 0.5) * 0.4, 0.3, (rnd() - 0.5) * 0.4);
+        b.rotation.set((rnd() - 0.5) * 0.6, 0, (rnd() - 0.5) * 0.6);
+        tuft.add(b);
+      }
+      tuft.position.set(x, 0, z);
+      group.add(tuft);
+    }
+  }
+
+  // lanterne teal appese alle colonne centrali
+  const glow = new THREE.MeshBasicMaterial({ color: 0x5ff0c8 });
+  for (const [x, z] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) {
+    const lan = new THREE.Group();
+    const cage = part(new THREE.CylinderGeometry(0.22, 0.28, 0.5, 6), 0x5e3426, 0.02);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), glow);
+    lan.add(cage, core);
+    cage.scale.set(1, 1, 1);
+    (cage.material as THREE.MeshToonMaterial).transparent = true;
+    (cage.material as THREE.MeshToonMaterial).opacity = 0.55;
+    lan.position.set(x + Math.sign(-x) * 1.25, 4.6, z + Math.sign(-z) * 1.25);
+    group.add(lan);
+  }
+
+  // cerchio di rune attorno alla piattaforma centrale
+  const runes = new THREE.Mesh(new THREE.RingGeometry(7.2, 7.6, 64), new THREE.MeshBasicMaterial({ color: 0x3fd6b0, transparent: true, opacity: 0.5 }));
+  runes.rotation.x = -Math.PI / 2;
+  runes.position.y = 0.02;
+  group.add(runes);
+
+  // montagne lontane, sfumate dalla nebbia
+  const mountMat = toon(0xb7aa9a, {}, 0);
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + rnd() * 0.2;
+    const d = 95 + rnd() * 40;
+    const h = 25 + rnd() * 30;
+    const m = new THREE.Mesh(new THREE.ConeGeometry(18 + rnd() * 15, h, 6), mountMat);
+    m.position.set(Math.cos(a) * d, h / 2 - 2, Math.sin(a) * d);
+    m.rotation.y = rnd() * 3;
+    group.add(m);
+  }
 }
