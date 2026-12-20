@@ -33,7 +33,6 @@ const STYLES: Record<HeroKind, ElementStyle> = {
   fire: { cloth: 0xe0381c, cloth2: 0x8a1a0c, leather: 0x2a1c18, metal: 0xd89a3a, metalness: 0.9, height: 1.85, width: 1, hide: /Acc_Pauldron/ },
   air: { cloth: 0xd8e2e8, cloth2: 0x7cc4ec, leather: 0xe2d2b8, metal: 0xe0e6ea, metalness: 0.9, height: 1.71, width: 0.96, hide: /Acc_Pauldron|Arms_Bracer/ },
   water: { cloth: 0x2aa0e8, cloth2: 0x0a3e7a, leather: 0x1a3550, metal: 0xc4e6f0, metalness: 0.9, height: 1.75, width: 1, hide: /Arms_Bracer/ },
-  lightning: { cloth: 0x2a2e70, cloth2: 0xd8a810, leather: 0x18181e, metal: 0xc07a3a, metalness: 0.95, height: 1.83, width: 0.98, hide: null },
 };
 
 /** ossa del busto: queste seguono le animazioni "da sopra la vita" */
@@ -204,14 +203,6 @@ const ABILITY_ANIM: Record<string, AnimSpec> = {
   bubble: { clip: 'Spell_Simple_Shoot', len: 0.2, scale: 2.2 },
   healwater: { clip: 'Idle_Torch_Loop', len: 0.8, scale: 1, overlay: 'raise', olen: 0.8 },
   tsunami: { clip: 'Idle_Loop', len: 0.9, scale: 1, overlay: 'reach', olen: 0.9 },
-  // Zoom (fulmine)
-  'base-lightning': { clip: 'Punch_Jab', len: 0.28, scale: 2, mirror: 'Melee_Hook' },
-  chain: { clip: 'Spell_Simple_Shoot', len: 0.45, scale: 1.4 },
-  tbcharge: { clip: 'Spell_Simple_Idle_Loop', len: 0.35, scale: 1, overlay: 'charge', olen: 0.35 },
-  thunderbolt: { clip: 'OverhandThrow', len: 0.55, scale: 2.3 },
-  conduit: { clip: 'Spell_Simple_Enter', len: 0.7, scale: 1.2 },
-  volt: { clip: 'Punch_Jab', len: 0.25, scale: 2 },
-  tempest: { clip: 'Spell_Simple_Shoot', len: 1.0, scale: 0.8, overlay: 'raise', olen: 1.0 },
 };
 
 export class AnimatedHero {
@@ -490,24 +481,6 @@ export class AnimatedHero {
         });
         break;
       }
-      case 'lightning': {
-        // bobine di rame sugli avambracci e una batteria sulla schiena
-        const copper = this.std({ color: 0xc07a40, metalness: 1, roughness: 0.3 });
-        const cell = this.std({ color: 0x2a2c34, metalness: 0.6, roughness: 0.4 });
-        const glow = this.std({ color: 0x3a3000, emissive: 0xffd21f, emissiveIntensity: 1.2 });
-        sides.forEach(([s, x]) => {
-          for (let k = 0; k < 3; k++) {
-            const c = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.011, 8, 20), copper);
-            c.rotation.y = Math.PI / 2;
-            this.attach(`lowerarm_${s}`, c, V(x * (0.06 + k * 0.045), 0, 0));
-          }
-        });
-        const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 16), cell);
-        this.attach('spine_03', bat, V(0, -0.02, -0.17));
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.03, 16), glow);
-        this.attach('spine_03', band, V(0, 0.03, -0.17));
-        break;
-      }
     }
   }
 
@@ -599,7 +572,7 @@ export class AnimatedHero {
   }
 
   /**
-   * Stati visibili anche agli altri: a = armatura di metallo, c = elettricità, w = mulinello,
+   * Stati visibili anche agli altri: a = armatura di metallo, w = mulinello,
    * d = scava sotto terra, r/b/s = scatti (fuoco, vento, ghiaccio), m = meteora.
    */
   setStatus(flags: string) {
@@ -620,7 +593,6 @@ export class AnimatedHero {
     if (has('r') && !had('r')) fx.burst('fire', p.clone().setY(p.y + 0.2), 1);
     if (has('b') && !had('b')) fx.burst('air', p.clone().setY(p.y + 0.8), 1);
     if (has('s') && !had('s')) fx.burst('water', p.clone().setY(p.y + 0.2), 0.8);
-    if (has('c') && !had('c')) fx.burst('lightning', p.clone().setY(p.y + 1), 1.2);
   }
 
   /** effetti continui degli stati */
@@ -651,9 +623,6 @@ export class AnimatedHero {
     if (has('s')) {
       fx.decal(p.clone().setY(p.y + 0.03), 0xd8f4ff, 0.45, 1.6);
       fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.1), spread: 0.25, speed: [1, 3], up: 0.6, life: [0.2, 0.35], size: [0.1, 0.18], color: 0xffffff, color2: 0x9fe2ff, gravity: 6 });
-    }
-    if (has('c') && Math.random() < step * 30) {
-      fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.4 + Math.random() * 1.4), spread: 0.4, speed: [2, 5], life: [0.08, 0.2], size: [0.1, 0.16], color: 0xffffff, color2: 0xfff06a, drag: 5 });
     }
     if (has('w')) {
       const a = this.t * 6;

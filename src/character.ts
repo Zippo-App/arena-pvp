@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { part } from './toon';
 import { AnimatedHero, modelsReady } from './models';
 
-export type HeroKind = 'earth' | 'fire' | 'air' | 'water' | 'lightning';
+export type HeroKind = 'earth' | 'fire' | 'air' | 'water';
 
 export interface HeroLook {
   kind: HeroKind;
@@ -111,24 +111,6 @@ export class HeroModel {
         torso.add(ring);
         this.spinners.push(ring);
       }
-    } else if (look.kind === 'lightning') {
-      // capelli a punte elettriche, occhialoni, saetta sul petto
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const spike = part(new THREE.ConeGeometry(0.08, 0.38, 5), look.hair, 0.015);
-        spike.position.set(Math.cos(a) * 0.17, 1.2, Math.sin(a) * 0.17 - 0.05);
-        spike.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
-        torso.add(spike);
-      }
-      const goggles = part(new THREE.TorusGeometry(0.27, 0.04, 6, 20), look.accent, 0.01);
-      goggles.position.y = 1.08;
-      goggles.rotation.x = Math.PI / 2;
-      const bolt = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0.05, 0.2, 0), new THREE.Vector3(-0.08, 0, 0), new THREE.Vector3(0.02, 0, 0),
-        new THREE.Vector3(-0.06, -0.2, 0), new THREE.Vector3(0.09, 0.03, 0), new THREE.Vector3(-0.01, 0.03, 0),
-      ]).setIndex([0, 1, 2, 2, 3, 4, 4, 5, 2]), glowMat);
-      bolt.position.set(0, 0.45, 0.37);
-      torso.add(goggles, bolt);
     } else if (look.kind === 'water') {
       // cappuccio, spallacci a conchiglia, sfera d'acqua che orbita
       const hood = part(new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.7), look.hair, 0.02);

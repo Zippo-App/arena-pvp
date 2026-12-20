@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type Element = 'earth' | 'fire' | 'air' | 'water' | 'lightning';
+export type Element = 'earth' | 'fire' | 'air' | 'water';
 
 type Range = [number, number];
 type PoolKind = 'glow' | 'smoke' | 'solid';
@@ -215,7 +215,6 @@ export const ELEMENT_COLORS: Record<Element, [number, number, number]> = {
   fire: [0xff7a2a, 0xffd26a, 0xd02a10],
   air: [0xc8f4ff, 0xffffff, 0x8ee8ff],
   water: [0x4fc3ff, 0xd8f4ff, 0x1f7fd0],
-  lightning: [0xfff06a, 0xffffff, 0xffb81a],
 };
 
 /** Particelle, lampi di luce e scossa della telecamera. */
@@ -320,10 +319,6 @@ export class Effects {
         this.emit({ pool: 'glow', count: N(8), pos: p, spread: 0.3 * s, speed: [1, 3], life: [0.3, 0.6], size: [0.5 * s, 0.8 * s], grow: 1.6, color: 0x5fbfff, alpha: 0.35, drag: 3 });
         this.emit({ pool: 'smoke', count: N(6), pos: p, spread: 0.3 * s, speed: [1, 2.5], up: 0.5, life: [0.5, 0.9], size: [0.5 * s, 0.7 * s], grow: 2, color: 0xeaf8ff, alpha: 0.6, drag: 3 });
         break;
-      case 'lightning':
-        this.emit({ pool: 'glow', count: N(22), pos: p, speed: [8, 18], life: [0.12, 0.32], size: [0.12, 0.22], grow: 0, color: 0xffffff, color2: 0xffd23a, gravity: 12, drag: 4 });
-        this.emit({ pool: 'glow', count: 1, pos: p, life: [0.12, 0.12], size: [1.3 * s, 1.3 * s], grow: 0.2, color: 0xfff6a0, alpha: 0.6 });
-        break;
     }
   }
 
@@ -346,9 +341,6 @@ export class Effects {
       case 'water':
         this.emit({ pool: 'glow', count: rate(50), pos: p, spread: s * 0.4, speed: [0.2, 0.6], life: [0.15, 0.3], size: [s * 1.6, s * 2.4], grow: 0.3, color: 0x7fd4ff, alpha: 0.6 });
         this.emit({ pool: 'solid', count: rate(16), pos: p, spread: s * 0.6, speed: [0.5, 1.5], life: [0.35, 0.6], size: [0.07, 0.13], grow: 0.6, color: 0x4fc3ff, gravity: 14 });
-        break;
-      case 'lightning':
-        this.emit({ pool: 'glow', count: rate(70), pos: p, spread: s * 0.8, speed: [2, 6], life: [0.06, 0.16], size: [0.08, 0.16], color: 0xffffff, color2: 0xfff06a, drag: 6 });
         break;
     }
   }

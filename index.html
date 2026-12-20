@@ -28,6 +28,7 @@
       <div id="scoreboard"><h2>CLASSIFICA</h2><table><thead><tr><th>Giocatore</th><th>Uccisioni</th><th>Morti</th></tr></thead><tbody></tbody></table></div>
     </div>
 
+    <div id="fade"></div>
     <div id="overlay">
       <div class="panel" id="menu">
         <h1>ARENA PVP</h1>
@@ -95,7 +96,7 @@
         <div class="field">Scegli l'eroe <a href="#" id="open-gallery">Vedi tutti i personaggi →</a></div>
         <div class="heroes small" id="hero-pick"></div>
         <p id="lobby-msg"></p>
-        <div class="row">
+        <div class="btn-grid">
           <button id="btn-ready">Pronto</button>
           <button id="btn-invite" class="ghost">Invita (link)</button>
           <button id="btn-code" class="ghost">Copia codice</button>
@@ -122,6 +123,10 @@
           <button id="btn-copy" class="ghost">Invita</button>
           <button id="btn-stop" class="ghost hidden">Termina la partita</button>
           <button id="btn-quit" class="ghost">Esci al menu</button>
+        </div>
+        <div id="pause-heroes-box" class="hidden">
+          <div class="field center">Cambia eroe</div>
+          <div class="heroes small" id="pause-heroes"></div>
         </div>
         <p class="note" id="pause-note">L'eroe si può cambiare solo alla fine della partita, nella lobby.</p>
       </div>

@@ -125,9 +125,9 @@ export class Projectiles {
         mesh.scale.setScalar(def.size);
         glowOpacity = 0.25;
         break;
-      case 'streak': case 'bolt':
+      case 'streak':
         mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: light }));
-        mesh.scale.set(def.size * 0.6, def.size * 0.6, def.size * (def.shape === 'bolt' ? 6 : 3));
+        mesh.scale.set(def.size * 0.6, def.size * 0.6, def.size * 3);
         break;
       default:
         mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: light }));

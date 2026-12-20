@@ -9,15 +9,12 @@ export interface AbilityMsg {
   k: 'slab' | 'stomp' | 'wall' | 'wallkick' | 'metal' | 'rocktomp'
     | 'flame' | 'fbcharge' | 'pillar' | 'meteorup' | 'meteor'
     | 'flystep' | 'airslash' | 'stream' | 'hurricane' | 'hurrpos'
-    | 'icespikes' | 'healwater' | 'tsunami'
-    | 'chain' | 'tbcharge' | 'conduit' | 'volt' | 'tempest';
+    | 'icespikes' | 'healwater' | 'tsunami';
   p: [number, number, number];
   /** direzione orizzontale (yaw) */
   y?: number;
   /** secondo punto (arrivo, punto mirato) */
   t?: [number, number, number];
-  /** punti colpiti (catena di fulmini, tempesta) */
-  pts?: [number, number, number][];
   /** identificativo (muro da calciare, tornado da spostare) */
   i?: number;
 }
@@ -49,11 +46,6 @@ export const ABILITY = {
   bubble: { count: 5, interval: 0.08 },
   healwater: { duration: 4, amount: 250 },
   tsunami: { length: 26, width: 14, damage: 220, push: 18, time: 1.1, slow: 2.5 },
-  // Zoom
-  chain: { range: 40, aim: 0.14, jump: 8, damage: 60, hops: 3 },
-  thunderbolt: { charge: 0.35, dash: 7 },
-  conduit: { duration: 5 },
-  tempest: { count: 6, spread: 6, radius: 3, damage: 65, interval: 0.35, warn: 0.6, delay: 0.5 },
 };
 
 const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -149,7 +141,7 @@ export class Abilities {
   private ring(p: THREE.Vector3, el: Element, n: number, speed: number, y = 0.2) {
     const ground = groundAt(p);
     const dust = el === 'earth' ? 0xd8c49a : el === 'fire' ? 0x6a5048 : el === 'water' ? 0xeaf8ff : 0xffffff;
-    const glow = ({ earth: 0x9cff6a, fire: 0xffa040, air: 0xc8f4ff, water: 0x7fd4ff, lightning: 0xfff06a } as Record<Element, number>)[el];
+    const glow = ({ earth: 0x9cff6a, fire: 0xffa040, air: 0xc8f4ff, water: 0x7fd4ff } as Record<Element, number>)[el];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
       const v = new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).multiplyScalar(speed * (0.8 + Math.random() * 0.4));
@@ -157,12 +149,6 @@ export class Abilities {
       this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: v, life: [0.6, 0.9], size: [0.7, 1], grow: 2, color: dust, alpha: 0.45, drag: 3 });
       if (i % 2 === 0) this.fx.emit({ pool: 'glow', count: 1, pos: at, vel: v.multiplyScalar(1.2), life: [0.3, 0.5], size: [0.3, 0.45], color: glow, drag: 3 });
     }
-  }
-
-  /** scia di particelle lungo un segmento (teletrasporti, scatti) */
-  private streak(a: THREE.Vector3, b: THREE.Vector3, el: Element) {
-    const n = Math.ceil(a.distanceTo(b) * 3);
-    for (let i = 0; i <= n; i++) this.fx.trail(el, a.clone().lerp(b, i / n), b.clone().sub(a).normalize(), 0.35, 0.05);
   }
 
   /** riproduce un'abilità; owned = lanciata da noi (allora applica i danni) */
@@ -247,35 +233,6 @@ export class Abilities {
         if (owned) this.tw.add(0.35, () => {}, () => this.rect(p, m.y ?? 0, A.length, A.width, A.damage, A.push, A.slow));
         return;
       }
-      // --- Zoom ---
-      case 'chain': {
-        let from = p.clone();
-        for (const q of m.pts ?? []) {
-          const at = new THREE.Vector3(...q);
-          this.bolt(from, at, 0xfff06a);
-          this.bolt(from, at, 0xffffff, 0.12);
-          this.fx.burst('lightning', at, 1);
-          this.fx.flash(at, 0xfff06a, 18, 0.15);
-          from = at;
-        }
-        return;
-      }
-      case 'tbcharge': return this.charge(p, 'lightning', ABILITY.thunderbolt.charge);
-      case 'conduit':
-        this.fx.burst('lightning', up(p), 1.5);
-        this.fx.flash(up(p), 0xfff06a, 30, 0.3);
-        for (let i = 0; i < 4; i++) this.bolt(up(p, 0.2 + i * 0.5), up(p, 0.2 + i * 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2)), 0xfff06a, 0.25);
-        return;
-      case 'volt':
-        for (const q of [p, to]) {
-          this.fx.burst('lightning', up(q), 1.3);
-          this.fx.flash(up(q), 0xfff06a, 20, 0.2);
-        }
-        this.bolt(up(p), up(to), 0xffffff, 0.18);
-        this.bolt(up(p, 0.6), up(to, 1.4), 0xfff06a, 0.18);
-        this.streak(up(p), up(to), 'lightning');
-        return;
-      case 'tempest': return this.tempest(p, m.pts ?? [], owned);
     }
   }
 
@@ -295,7 +252,7 @@ export class Abilities {
 
   /** globo che si carica in un punto (palla di fuoco, saetta, maledizione) */
   private charge(p: THREE.Vector3, el: Element, time: number) {
-    const color = el === 'fire' ? 0xff8a3c : 0xfff06a;
+    const color = el === 'fire' ? 0xff8a3c : 0xffffff;
     const orb = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
     orb.position.copy(p);
     this.scene.add(orb);
@@ -303,7 +260,6 @@ export class Abilities {
       orb.scale.setScalar(0.05 + k * 0.3);
       const from = p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(0.8));
       this.fx.emit({ pool: 'glow', count: 2, pos: from, vel: p.clone().sub(from).multiplyScalar(4), life: [0.18, 0.25], size: [0.08, 0.14], color });
-      if (el === 'lightning' && Math.random() < 0.3) this.bolt(p, p.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(0.6)), 0xffffff, 0.06);
     }, () => this.scene.remove(orb));
   }
 
@@ -474,28 +430,6 @@ export class Abilities {
     }
   }
 
-  /** Tempest: saetta verso il cielo, poi sei fulmini attorno al punto mirato */
-  private tempest(hand: THREE.Vector3, pts: [number, number, number][], owned: boolean) {
-    const A = ABILITY.tempest;
-    this.bolt(hand, hand.clone().setY(hand.y + 40), 0xffffff, 0.35);
-    this.bolt(hand, hand.clone().setY(hand.y + 40).add(new THREE.Vector3(1, 0, 0)), 0xfff06a, 0.35);
-    this.fx.flash(hand, 0xfff06a, 35, 0.3);
-    pts.forEach((q, i) => {
-      const at = groundAt(new THREE.Vector3(...q));
-      this.tw.add(A.delay + i * A.interval, () => {}, () => {
-        warning(this.scene, this.tw, at, A.radius, 0xfff06a, A.warn);
-        this.tw.add(A.warn, () => {}, () => {
-          this.bolt(at.clone().setY(at.y + 30), at, 0xffffff, 0.3);
-          this.bolt(at.clone().setY(at.y + 30), at, 0xfff06a, 0.3);
-          this.bolt(at.clone().setY(at.y + 30).add(new THREE.Vector3(1.5, 0, 0)), at, 0xffffff, 0.2);
-          explosion(this.scene, this.tw, this.fx, at.clone().setY(at.y + 0.5), A.radius, 0xfff06a, 'lightning');
-          this.ring(at, 'lightning', 16, 9);
-          if (owned) this.aoe(at, A.radius, A.damage, 3, 6);
-        });
-      });
-    });
-  }
-
   private wall(p: THREE.Vector3, yaw: number, id: number) {
     p = groundAt(p);
     const A = ABILITY.wall;
@@ -629,23 +563,6 @@ export class Abilities {
   /** toglie subito tutti i muri (anteprima dei personaggi) */
   clearWalls() {
     for (const w of [...this.walls]) this.removeWall(w);
-  }
-
-  /** fulmine a zig-zag tra due punti */
-  bolt(a: THREE.Vector3, b: THREE.Vector3, color: number, dur = 0.2) {
-    const pts: THREE.Vector3[] = [];
-    const n = Math.max(4, Math.round(a.distanceTo(b) / 1.2));
-    for (let i = 0; i <= n; i++) {
-      const q = a.clone().lerp(b, i / n);
-      if (i > 0 && i < n) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7));
-      pts.push(q);
-    }
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true }));
-    this.scene.add(line);
-    this.tw.add(dur, (k) => ((line.material as THREE.LineBasicMaterial).opacity = 1 - k), () => {
-      this.scene.remove(line);
-      line.geometry.dispose();
-    });
   }
 
   }

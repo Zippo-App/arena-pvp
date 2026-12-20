@@ -169,7 +169,6 @@ body.in-gallery #bottom-left, body.in-gallery #bottom-right, body.in-gallery #cr
 
 /* --- Home, impostazioni, nuova partita, lobby --- */
 .col.big button { min-width: 260px; font-size: 26px; padding: 14px 28px; }
-#setup, #settings, #lobby { min-width: 560px; max-height: 94vh; overflow-y: auto; }
 .opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 0; text-align: left; }
 .opt > span { font-weight: 800; }
 .seg { display: flex; gap: 6px; }
@@ -207,3 +206,31 @@ body.in-gallery #bottom-left, body.in-gallery #bottom-right, body.in-gallery #cr
 #round-bar .clock { font-size: 20px; padding: 2px 10px; border-radius: 6px; background: rgba(0,0,0,.45); }
 #round-bar .clock.low { color: #ff6a4a; }
 #round-bar small { font-family: 'Nunito', sans-serif; font-size: 14px; opacity: .85; }
+
+/* --- Dimensioni fisse: tutte le schede e i pulsanti hanno sempre la stessa misura --- */
+.panel:not(.side) { width: 700px; height: 680px; max-height: 96vh; overflow-y: auto; display: flex; flex-direction: column; justify-content: safe center;
+  padding: 30px 44px; }
+.panel:not(.side) > * { flex: none; }
+.panel button { width: 200px; height: 50px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.col.big button { width: 280px; height: 60px; font-size: 26px; padding: 0; }
+.seg button { width: 92px; height: 40px; }
+.tabs button { width: auto; height: 40px; }
+.ability button { width: 84px; height: 32px; padding: 0 !important; }
+.panel.side .row button { width: 186px; font-size: 18px; }
+.btn-grid { display: grid; grid-template-columns: repeat(3, 196px); gap: 10px; justify-content: center; margin-top: 10px; }
+.btn-grid button { width: 196px; }
+.team ul { min-height: 30px; }
+#lobby-msg, #menu-msg { height: 24px; }
+#results-table { max-height: 300px; }
+.field.center { text-align: center; margin: 16px 0 6px; }
+#pause-heroes .hero-card { width: 140px; }
+
+/* --- Passaggi morbidi tra le schermate --- */
+#overlay { animation: ov-in .25s ease-out; }
+@keyframes ov-in { from { opacity: 0; } }
+.panel { animation: panel-in .3s cubic-bezier(.2, .8, .2, 1); }
+@keyframes panel-in { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+#fade { position: fixed; inset: 0; background: #120e16; opacity: 0; pointer-events: none; transition: opacity .4s ease-out; z-index: 50; }
+#fade.on { opacity: 1; transition: none; }
+#code { height: 50px; }
+#setup-note { height: 40px; }

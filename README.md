@@ -35,7 +35,7 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 1. ✅ **Base giocabile**: arena, telecamera in terza persona con mirino, movimento, salto, schivata, sparo, manichini da allenamento
 2. ✅ **Multiplayer tra amici**: lobby con link d'invito e codice, squadre 1v1/2v2/3v3, partite a round (Bo1/Bo3/Bo5/infinita), kill feed e classifica
-3. ✅ **Cinque eroi elementali**: Oren (Terra), Ignis (Fuoco), Bree (Aria), Koralia (Acqua), Zoom (Fulmine)
+3. ✅ **Quattro eroi elementali**: Oren (Terra), Ignis (Fuoco), Bree (Aria), Koralia (Acqua)
 4. ✅ **Stile grafico**: illuminazione cartoon con luce di contorno, contorni scuri, texture "pennellate", cielo caldo, bagliore sugli elementi luminosi, stendardi, rocce, erba, montagne e uccelli
 
 ### Idee per dopo
@@ -46,15 +46,15 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe, con il pulsante **Prova** per vedere ogni abilità in azione sui manichini.
 
-| | Oren · Terra | Ignis · Fuoco | Bree · Aria | Koralia · Acqua | Zoom · Fulmine |
-|---|---|---|---|---|---|
-| Ruolo | Difensore (uomo), 1100 vita | Attaccante (uomo), 850 vita | Mobilità (donna), 800 vita | Controllo (donna), 1000 vita | Area (uomo), 850 vita |
-| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip | Lightning Strike |
-| Clic destro | Stomping Ground | Flamethrower (tieni premuto) | Fly Step | Ice Spikes | Electric Chain |
-| E | Wall (ripremi per calciarlo) | Fire Ball | Air Slash | Bubble Shot | Thunderbolt |
-| F | Metal Skin | Flame Pillar | Wind Stream (tira verso di sé) | Healing Water | Conduit |
-| Shift | Dig Dash | Rocket Dash | Breath Dash | Skate Dash | Volt Dash |
-| Q | Rock Stomp | Meteor | Hurricane | Tsunami | Tempest |
+| | Oren · Terra | Ignis · Fuoco | Bree · Aria | Koralia · Acqua |
+|---|---|---|---|---|
+| Ruolo | Difensore (uomo), 1100 vita | Attaccante (uomo), 850 vita | Mobilità (donna), 800 vita | Controllo (donna), 1000 vita |
+| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip |
+| Clic destro | Stomping Ground | Flamethrower (tieni premuto) | Fly Step | Ice Spikes |
+| E | Wall (ripremi per calciarlo) | Fire Ball | Air Slash | Bubble Shot |
+| F | Metal Skin | Flame Pillar | Wind Stream (tira verso di sé) | Healing Water |
+| Shift | Dig Dash | Rocket Dash | Breath Dash | Skate Dash |
+| Q | Rock Stomp | Meteor | Hurricane | Tsunami |
 
 ## Scontri
 

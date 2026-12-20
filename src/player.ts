@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createHero, type HeroAvatar } from './character';
-import { Body, collide, GRAVITY, pointBlocked } from './physics';
+import { Body, collide, GRAVITY } from './physics';
 import { Input } from './input';
 import { HEROES, type HeroDef, ULT_PER_SECOND } from './heroes';
 
@@ -29,8 +29,6 @@ export class Player {
   cdF = 0;
   /** secondi di Metal Skin (danni dimezzati) */
   armorT = 0;
-  /** secondi di Conduit (più veloce e più danni) */
-  conduitT = 0;
   /** secondi di Healing Water e vita al secondo */
   healT = 0;
   healRate = 0;
@@ -43,7 +41,6 @@ export class Player {
   /** hitbox usata dai colpi (estetici) degli altri giocatori */
   hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.9, 8), new THREE.MeshBasicMaterial({ visible: false }));
   /** chiamata quando inizia una schivata (per gli effetti e i messaggi) */
-  onDodge: (kind: string, from: THREE.Vector3, to?: THREE.Vector3) => void = () => {};
 
   constructor(heroIndex: number) {
     this.hero = HEROES[heroIndex];
@@ -62,14 +59,11 @@ export class Player {
   get flags() {
     let f = this.dashFlag;
     if (this.armorT > 0) f += 'a';
-    if (this.conduitT > 0) f += 'c';
     if (this.healT > 0) f += 'w';
     if (this.meteor) f += 'm';
     return f;
   }
 
-  /** moltiplicatore dei danni (Conduit) */
-  get damageMul() { return this.conduitT > 0 ? 1.25 : 1; }
 
   /** applica danno e spinta; restituisce true se il colpo ha ucciso */
   takeDamage(n: number, kb?: [number, number, number], slow?: number) {
@@ -100,7 +94,6 @@ export class Player {
     this.floatT = 0;
     this.rootT = 0;
     this.armorT = 0;
-    this.conduitT = 0;
     this.healT = 0;
     this.slowT = 0;
     this.meteor = false;
@@ -118,28 +111,12 @@ export class Player {
   }
 
   /** schivata dell'eroe nella direzione indicata (se pronta) */
-  dodge(dir: THREE.Vector3, colliders: THREE.Box3[]) {
+  dodge(dir: THREE.Vector3, _colliders: THREE.Box3[]) {
     if (this.dodgeCd > 0 || this.dead || this.rootT > 0 || this.meteor) return false;
     const d = this.hero.dodge;
     this.dodgeCd = d.cd;
-    const from = this.body.pos.clone();
-    if (d.kind === 'volt') {
-      // lampo: appare subito alla fine dello scatto, senza attraversare i muri
-      const flat = dir.clone().setY(0).normalize();
-      const to = from.clone();
-      for (let k = 0; k < 9; k += 0.3) {
-        const next = to.clone().addScaledVector(flat, 0.3);
-        if (pointBlocked(next.clone().setY(next.y + 1), colliders) || pointBlocked(next.clone().setY(next.y + 0.5), colliders)) break;
-        to.copy(next);
-      }
-      this.body.pos.copy(to);
-      this.body.vel.set(0, Math.max(this.body.vel.y, 0), 0);
-      this.onDodge('volt', from, to);
-      return true;
-    }
     const flag = { dig: 'd', rocket: 'r', breath: 'b', skate: 's' }[d.kind];
     this.dash(dir, d.speed, d.time, flag);
-    this.onDodge(d.kind, from);
     return true;
   }
 
@@ -156,7 +133,6 @@ export class Player {
     this.cdR = Math.max(0, this.cdR - dt);
     this.cdF = Math.max(0, this.cdF - dt);
     this.armorT = Math.max(0, this.armorT - dt);
-    this.conduitT = Math.max(0, this.conduitT - dt);
     this.slowT = Math.max(0, this.slowT - dt);
     this.rootT = Math.max(0, this.rootT - dt);
     if (this.healT > 0 && !this.dead) { this.healT -= dt; this.heal(this.healRate * dt); }
@@ -198,7 +174,7 @@ export class Player {
       else b.vel.y = Math.max(b.vel.y, 0) - (this.dashFlag === 'd' ? GRAVITY * dt : 0);
       if (this.dodgeT <= 0) this.dashFlag = '';
     } else {
-      const target = wish.multiplyScalar(h.speed * (this.slowT > 0 ? 0.55 : 1) * (this.conduitT > 0 ? 1.25 : 1));
+      const target = wish.multiplyScalar(h.speed * (this.slowT > 0 ? 0.55 : 1));
       const k = b.grounded ? 1 : this.floatT > 0 ? 0.8 : 0.35;
       const a = 1 - Math.exp(-14 * k * dt);
       b.vel.x += (target.x - b.vel.x) * a;

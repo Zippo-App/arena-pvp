@@ -161,6 +161,21 @@ function setHero(i: number) {
   localStorage.setItem('arena-hero', String(i));
   document.querySelectorAll('.heroes .hero-card').forEach((el) => el.classList.toggle('sel', Number((el as HTMLElement).dataset.i) === i));
   if (net && lobby?.phase !== 'match') sendMe();
+  // allenamento: cambio eroe al volo dal menu di pausa, restando nello stesso punto
+  if (mode === 'solo' && player.hero !== HEROES[i]) {
+    const at = player.body.pos.clone(), yaw = tpc.yaw, pitch = tpc.pitch;
+    placePlayer(i, at);
+    tpc.yaw = yaw;
+    tpc.pitch = pitch;
+    abilities.clearWalls();
+  }
+}
+
+/** breve dissolvenza dal nero quando cambia la scena (menu -> partita, partita -> lobby…) */
+function fadeFlash() {
+  const f = $('fade');
+  f.classList.add('on');
+  requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
 }
 
 function heroCards(containerId: string) {
@@ -177,6 +192,7 @@ function heroCards(containerId: string) {
   });
 }
 heroCards('hero-pick');
+heroCards('pause-heroes');
 
 function setupHeroHud() {
   const h = player.hero;
@@ -276,12 +292,15 @@ document.addEventListener('pointerlockchange', () => {
   if (input.locked) { $('play').textContent = 'Riprendi'; showPanel(null); return; }
   $('btn-stop').classList.toggle('hidden', !(isHost && lobby?.phase === 'match' && lobby.cfg.bo === 0));
   $('btn-copy').classList.toggle('hidden', mode !== 'online');
+  $('pause-heroes-box').classList.toggle('hidden', mode !== 'solo');
+  $('pause-note').classList.toggle('hidden', mode === 'solo');
   showPanel('pause');
 });
 
 // --- Allenamento ---
 function startSolo() {
   leaveGallery();
+  fadeFlash();
   mode = 'solo';
   // manichini per provare la mira: alcuni fermi, altri in movimento
   const spots: [number, number, number, number][] = [
@@ -291,7 +310,7 @@ function startSolo() {
   dummies = spots.map(([x, y, z, mv]) => new Dummy(new THREE.Vector3(x, y, z), mv));
   for (const d of dummies) scene.add(d.root);
   hud.setRoom('Allenamento');
-  $('room-info').textContent = 'Modalità allenamento · per cambiare eroe esci al menu';
+  $('room-info').textContent = 'Allenamento';
   const sp = arena.spawns[Math.floor(Math.random() * arena.spawns.length)];
   placePlayer(heroIndex, sp);
   showPanel(null);
@@ -484,6 +503,7 @@ $('btn-team').addEventListener('click', () => { wantTeam = myTeam() === 0 ? 1 : 
 
 /** torna alla lobby dopo una partita */
 function enterLobbyView() {
+  fadeFlash();
   mode = 'lobby';
   intermission = true;
   roundLive = false;
@@ -515,6 +535,7 @@ function beginRound(r: RoundMsg) {
   }
   leaveGallery();
   const wasPlaying = mode === 'online';
+  if (!wasPlaying) fadeFlash();
   mode = 'online';
   heroIndex = self.hero;
   const ult = r.round > 1 ? player.ult : 0; // l'ultimate caricata resta tra un round e l'altro
@@ -610,7 +631,7 @@ function setupNet(n: Net) {
     if (!r?.active) return;
     // l'animazione di roccia e palla di fuoco parte già con il messaggio dell'abilità
     const h = HEROES[s.h] ?? HEROES[0];
-    if (s.k === 'base' ? h.id !== 'earth' : s.k !== 'fireball' && s.k !== 'thunderbolt') r.model.playAbility(s.k);
+    if (s.k === 'base' ? h.id !== 'earth' : s.k !== 'fireball') r.model.playAbility(s.k);
     const def = s.k === 'base' ? h.shot : SPECIAL_SHOTS[s.k];
     if (def && mode === 'online') shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false, 1);
   };
@@ -758,7 +779,7 @@ function shoot(def: ShotDef, kind: string, spread = 0, from?: THREE.Object3D | T
     d.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread).add(new THREE.Vector3(0, (Math.random() - 0.5) * 0.04, 0));
     aim.copy(muzzle).addScaledVector(d.normalize(), len);
   }
-  shots.fire(muzzle, aim, def, true, player.damageMul);
+  shots.fire(muzzle, aim, def, true);
   net?.sendShot({ o: r3(muzzle), t: r3(aim), h: heroIndex, k: kind });
 }
 
@@ -817,20 +838,6 @@ function aimGround(range: number) {
   return aim;
 }
 
-/** bersaglio sotto il mirino, entro un angolo (Back Stab, Electric Chain) */
-function aimedTarget(range: number, angle: number, exclude: AoeTarget[] = []) {
-  const eye = camera.position.clone();
-  const dir = aimAt(false).sub(eye).normalize();
-  let best: AoeTarget | null = null, bestA = angle;
-  for (const t of aoeTargets()) {
-    if (exclude.some((e) => e.pos === t.pos)) continue;
-    if (t.pos.distanceTo(player.body.pos) > range) continue;
-    const a = t.pos.clone().setY(t.pos.y + 1).sub(eye).normalize().angleTo(dir);
-    if (a < bestA) { best = t; bestA = a; }
-  }
-  return best;
-}
-
 let wallId = 0;
 let flameFuel = ABILITY.flame.fuel;
 let flameTick = 0;
@@ -838,10 +845,7 @@ let meteor: { phase: 'rise' | 'fly'; t: number; dir: THREE.Vector3 } | null = nu
 
 /** crea il giocatore locale con i suoi collegamenti */
 function makePlayer(i: number) {
-  const p = new Player(i);
-  // Volt Dash: lampo istantaneo, gli altri devono vedere partenza e arrivo
-  p.onDodge = (kind, from, to) => { if (kind === 'volt' && to) cast({ k: 'volt', p: r3(from), t: r3(to) }); };
-  return p;
+  return new Player(i);
 }
 
 /** usa un'abilità dell'eroe attuale; restituisce false se è in ricarica */
@@ -923,59 +927,6 @@ function activate(slot: Slot) {
       cast({ k: 'healwater', p: pos });
       break;
     case 'water:q': cast({ k: 'tsunami', p: pos, y: yaw }); break;
-    // --- Zoom ---
-    case 'lightning:rmb': {
-      const A = ABILITY.chain;
-      const first = aimedTarget(A.range, A.aim);
-      const hits: AoeTarget[] = [];
-      if (first) {
-        hits.push(first);
-        let from = first;
-        while (hits.length < A.hops) {
-          let next: AoeTarget | null = null, bestD = A.jump;
-          for (const t of aoeTargets()) {
-            if (hits.some((x) => x.pos === t.pos)) continue;
-            const d = t.pos.distanceTo(from.pos);
-            if (d < bestD) { next = t; bestD = d; }
-          }
-          if (!next) break;
-          hits.push(next);
-          from = next;
-        }
-        // da solo: il fulmine ricolpisce lo stesso bersaglio una volta
-        if (hits.length === 1) hits.push(first);
-      }
-      for (const t of hits) {
-        t.apply(A.damage, [0, 3, 0], 0.5);
-        dealt(t.pos.clone().setY(t.pos.y + 1.2), A.damage);
-      }
-      const pts = hits.length ? hits.map((t, i) => r3(t.pos.clone().setY(t.pos.y + (i && hits[i - 1] === t ? 1.8 : 1.2)))) : [r3(aimAt())];
-      cast({ k: 'chain', p: r3(handPos()), pts });
-      break;
-    }
-    case 'lightning:e':
-      cast({ k: 'tbcharge', p: r3(handPos()) });
-      tweens.add(ABILITY.thunderbolt.charge, () => {}, () => {
-        if (player.dead) return;
-        player.model.playAbility('thunderbolt');
-        shoot(SPECIAL_SHOTS.thunderbolt, 'thunderbolt');
-        player.dash(aimDir(), ABILITY.thunderbolt.dash / 0.25, 0.25);
-      });
-      break;
-    case 'lightning:f': player.conduitT = ABILITY.conduit.duration; cast({ k: 'conduit', p: pos }); break;
-    case 'lightning:q': {
-      const A = ABILITY.tempest;
-      const c = aimGround(45);
-      const pts: [number, number, number][] = [r3(c)];
-      for (let i = 1; i < A.count; i++) {
-        const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * A.spread;
-        const q = c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
-        q.y = groundHeight(q.clone().setY(c.y + 0.5));
-        pts.push(r3(q));
-      }
-      cast({ k: 'tempest', p: r3(handPos()), pts });
-      break;
-    }
   }
   return true;
 }
@@ -1073,7 +1024,7 @@ function renderGallery() {
     ${stat('Vita', h.hp, 1200, String(h.hp))}
     ${stat('Velocità', h.speed, 8.5, h.speed.toFixed(1))}
     ${stat('Danni al secondo', dps(h), 70, String(dps(h)))}
-    ${stat('Schivata (ricarica)', 4 - h.dodge.cd, 3, h.dodge.cd + ' s')}
+    ${stat('Schivata (ricarica)', 7 - h.dodge.cd, 3, h.dodge.cd + ' s')}
     ${stat('Difficoltà', h.difficulty, 3, '★'.repeat(h.difficulty))}
     <div style="margin-top:14px"></div>
     ${ab('SINISTRO', 'base', h.baseName, h.baseDesc, `${h.shot.damage} danni`)}
@@ -1109,6 +1060,7 @@ function resetGalleryPos() {
 }
 
 function openGallery() {
+  fadeFlash();
   mode = 'gallery';
   galleryHero = heroIndex;
   // manichini vicini e affiancati: anche i colpi a ventaglio vanno a segno
@@ -1124,6 +1076,7 @@ function openGallery() {
 
 function leaveGallery() {
   if (mode !== 'gallery') return;
+  fadeFlash();
   for (const d of dummies) scene.remove(d.root);
   dummies = [];
   scene.remove(player.model.root);

@@ -2,7 +2,7 @@ import type { HeroLook } from './character';
 import type { Element } from './fx';
 
 /** forma del proiettile */
-export type ShotShape = 'orb' | 'rock' | 'streak' | 'bubble' | 'wisp' | 'bolt';
+export type ShotShape = 'orb' | 'rock' | 'streak' | 'bubble' | 'wisp';
 
 export interface ShotDef {
   /** elemento: decide scia e impatto */
@@ -27,10 +27,10 @@ export type Slot = 'rmb' | 'e' | 'f' | 'q';
 export interface AbilityInfo { name: string; cd: number; desc: string; icon: string }
 
 /** tipo di schivata: ogni eroe ha la sua */
-export type DodgeKind = 'dig' | 'rocket' | 'breath' | 'skate' | 'volt';
+export type DodgeKind = 'dig' | 'rocket' | 'breath' | 'skate';
 
 export interface HeroDef {
-  id: 'earth' | 'fire' | 'air' | 'water' | 'lightning';
+  id: 'earth' | 'fire' | 'air' | 'water';
   name: string;
   role: string;
   hp: number;
@@ -63,7 +63,7 @@ export const HEROES: HeroDef[] = [
     shot: { el: 'earth', shape: 'rock', color: 0xa89070, size: 0.3, speed: 50, damage: 45 },
     baseName: 'Rock Slab',
     baseDesc: 'Solleva un masso dal terreno e lo scaglia dove miri.',
-    dodge: { kind: 'dig', name: 'Dig Dash', icon: '🕳️', desc: 'Si tuffa sotto terra come una talpa e riemerge più avanti. Mentre scava non può essere colpito.', speed: 16, time: 0.55, cd: 4 },
+    dodge: { kind: 'dig', name: 'Dig Dash', icon: '🕳️', desc: 'Si tuffa sotto terra come una talpa e riemerge più avanti. Mentre scava non può essere colpito.', speed: 16, time: 0.55, cd: 6 },
     abilities: {
       rmb: { name: 'Stomping Ground', icon: '💥', cd: 8, desc: 'Unisce le mani e le sbatte al suolo: danni e nemici respinti tutto attorno.' },
       e: { name: 'Wall', icon: '🧱', cd: 12, desc: 'Si accovaccia e solleva un muro di roccia. Premi di nuovo E per calciare il muro dove miri.' },
@@ -85,7 +85,7 @@ export const HEROES: HeroDef[] = [
     shot: { el: 'fire', shape: 'wisp', color: 0xff8a3c, size: 0.13, speed: 46, damage: 12, life: 1.4, homing: { time: 0.45, turn: 5 } },
     baseName: 'Will O Wisp',
     baseDesc: 'Apre la mano e lancia 3 fiammelle che inseguono un po\' il bersaglio più vicino. Si riusa quando sono sparite tutte.',
-    dodge: { kind: 'rocket', name: 'Rocket Dash', icon: '🚀', desc: 'Si inclina e scatta con il fuoco sotto i piedi.', speed: 26, time: 0.22, cd: 2.5 },
+    dodge: { kind: 'rocket', name: 'Rocket Dash', icon: '🚀', desc: 'Si inclina e scatta con il fuoco sotto i piedi.', speed: 26, time: 0.22, cd: 4.5 },
     abilities: {
       rmb: { name: 'Flamethrower', icon: '🔥', cd: 8, desc: 'Tieni premuto: unisce le mani e spara una fiammata continua. Fermo sul posto, anche sospeso in aria.' },
       e: { name: 'Fire Ball', icon: '☄️', cd: 8, desc: 'Carica una palla di fuoco nella mano destra e la lancia: esplode con danno ad area.' },
@@ -107,7 +107,7 @@ export const HEROES: HeroDef[] = [
     shot: { el: 'air', shape: 'streak', color: 0xc8f4ff, size: 0.14, speed: 95, damage: 15 },
     baseName: 'Air Blast',
     baseDesc: 'Un pugno all\'aria che lancia un getto dove miri, alternando mano destra e sinistra.',
-    dodge: { kind: 'breath', name: 'Breath Dash', icon: '💨', desc: 'Si inclina e fluttua nella direzione scelta, portata dal vento.', speed: 15, time: 0.45, cd: 2.5 },
+    dodge: { kind: 'breath', name: 'Breath Dash', icon: '💨', desc: 'Si inclina e fluttua nella direzione scelta, portata dal vento.', speed: 15, time: 0.45, cd: 4.5 },
     abilities: {
       rmb: { name: 'Fly Step', icon: '🪽', cd: 5, desc: 'In aria: un secondo salto più alto con una capriola. A terra: un salto potenziato.' },
       e: { name: 'Air Slash', icon: '🌬️', cd: 7, desc: 'Batte le mani e crea un cono d\'aria tagliente dove miri.' },
@@ -129,7 +129,7 @@ export const HEROES: HeroDef[] = [
     shot: { el: 'water', shape: 'streak', color: 0x4fc3ff, size: 0.16, speed: 80, damage: 22, life: 0.32 },
     baseName: 'Water Whip',
     baseDesc: 'Fruste d\'acqua dove miri, alternando mano destra e sinistra. Media distanza.',
-    dodge: { kind: 'skate', name: 'Skate Dash', icon: '⛸️', desc: 'Si inclina e scivola, lasciando ghiaccio sotto i piedi.', speed: 20, time: 0.32, cd: 2.5 },
+    dodge: { kind: 'skate', name: 'Skate Dash', icon: '⛸️', desc: 'Si inclina e scivola, lasciando ghiaccio sotto i piedi.', speed: 20, time: 0.32, cd: 4.5 },
     abilities: {
       rmb: { name: 'Ice Spikes', icon: '🧊', cd: 9, desc: 'Una pozza da cui crescono schegge di ghiaccio verso dove miri: danneggia e rallenta.' },
       e: { name: 'Bubble Shot', icon: '🫧', cd: 7, desc: 'Spara rapidamente 5 bolle: ognuna fa danno separato.' },
@@ -139,35 +139,13 @@ export const HEROES: HeroDef[] = [
     desc: 'Resistente e insidiosa. Rallenta, controlla e si cura.',
     difficulty: 2,
   },
-  {
-    id: 'lightning',
-    name: 'Zoom',
-    role: 'Fulmine · Area',
-    hp: 850,
-    speed: 7.8,
-    jump: 9.2,
-    look: { kind: 'lightning', sex: 'm', skin: 0xd8b090, body: 0x3a3f6a, accent: 0xe8c84a, glow: 0xfff06a, hair: 0xf8f0c0 },
-    fireRate: 0.5,
-    shot: { el: 'lightning', shape: 'bolt', color: 0xfff06a, size: 0.1, speed: 170, damage: 24 },
-    baseName: 'Lightning Strike',
-    baseDesc: 'Un colpo quasi istantaneo dove miri, alternando mano destra e sinistra.',
-    dodge: { kind: 'volt', name: 'Volt Dash', icon: '⚡', desc: 'Si sposta in un lampo alla fine dello scatto, con scariche alla partenza e all\'arrivo.', speed: 0, time: 0, cd: 3 },
-    abilities: {
-      rmb: { name: 'Electric Chain', icon: '🔗', cd: 8, desc: 'Un fulmine dove miri: se colpisce salta su altri due nemici, o ricolpisce lo stesso se è solo.' },
-      e: { name: 'Thunderbolt', icon: '🌩️', cd: 9, desc: 'Una saetta compare nella mano destra e viene scagliata dove miri: lui scatta dietro di lei, danno ad area.' },
-      f: { name: 'Conduit', icon: '🔋', cd: 16, desc: 'Si circonda di elettricità per 5 secondi: più veloce e più danni.' },
-      q: { name: 'Tempest', icon: '⛈️', cd: 0, desc: 'Lancia una saetta in cielo: sei fulmini cadono attorno al punto in cui miri.' },
-    },
-    desc: 'Preciso e rapido. Colpisce più nemici insieme.',
-    difficulty: 2,
-  },
+
 ];
 
 /** colpi speciali, identificati da un nome nei messaggi di rete */
 export const SPECIAL_SHOTS: Record<string, ShotDef> = {
   fireball: { el: 'fire', shape: 'orb', color: 0xff5a2a, size: 0.42, speed: 36, damage: 35, aoe: { radius: 4.5, damage: 80 } },
   bubble: { el: 'water', shape: 'bubble', color: 0x7fd4ff, size: 0.24, speed: 42, damage: 24, life: 1.2 },
-  thunderbolt: { el: 'lightning', shape: 'bolt', color: 0xfff06a, size: 0.22, speed: 90, damage: 40, aoe: { radius: 3.5, damage: 75 } },
 };
 
 /** danni necessari per caricare l'ultimate (si carica anche col tempo) */
