@@ -1,22 +1,14 @@
 import * as THREE from 'three';
-import { HeroModel, type HeroLook } from './character';
+import { HeroModel } from './character';
 import { Body, collide, GRAVITY } from './physics';
 import { Input } from './input';
-
-export const PLAYER = {
-  speed: 7,
-  airControl: 0.35,
-  jump: 9.5,
-  dodgeSpeed: 22,
-  dodgeTime: 0.2,
-  dodgeCooldown: 2,
-  maxHp: 200,
-};
+import { HEROES, type HeroDef, ULT_PER_SECOND } from './heroes';
 
 export class Player {
   body: Body = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: 0.45, height: 1.85, grounded: false };
   model: HeroModel;
-  hp = PLAYER.maxHp;
+  hero: HeroDef;
+  hp: number;
   dodgeCd = 0;
   private dodgeT = 0;
   private dodgeDir = new THREE.Vector3();
@@ -24,20 +16,36 @@ export class Player {
   dead = false;
   /** secondi di invulnerabilità dopo il respawn */
   protection = 0;
+  /** secondi di gravità ridotta (ali di fiamma, supernova) */
+  floatT = 0;
+  /** ricariche delle abilità in secondi */
+  cdE = 0;
+  cdR = 0;
+  /** carica dell'ultimate, da 0 a 1 */
+  ult = 0;
   /** hitbox usata dai colpi (estetici) degli altri giocatori */
   hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.9, 8), new THREE.MeshBasicMaterial({ visible: false }));
 
-  constructor(spawn: THREE.Vector3, look?: HeroLook) {
-    this.model = new HeroModel(look);
-    this.body.pos.copy(spawn);
+  constructor(heroIndex: number) {
+    this.hero = HEROES[heroIndex];
+    this.hp = this.hero.hp;
+    this.model = new HeroModel(this.hero.look);
     this.hitbox.position.y = 0.95;
     this.model.root.add(this.hitbox);
   }
 
-  /** applica danno; restituisce true se il colpo ha ucciso */
-  takeDamage(n: number) {
+  get maxHp() { return this.hero.hp; }
+
+  /** applica danno e spinta; restituisce true se il colpo ha ucciso */
+  takeDamage(n: number, kb?: [number, number, number]) {
     if (this.dead || this.protection > 0) return false;
     this.hp = Math.max(0, this.hp - n);
+    if (kb) {
+      this.body.vel.x += kb[0];
+      this.body.vel.y = Math.max(this.body.vel.y, 0) + kb[1];
+      this.body.vel.z += kb[2];
+      this.body.grounded = false;
+    }
     if (this.hp === 0) { this.dead = true; this.model.root.visible = false; }
     return this.dead;
   }
@@ -45,47 +53,57 @@ export class Player {
   respawn(at: THREE.Vector3, yaw: number) {
     this.body.pos.copy(at);
     this.body.vel.set(0, 0, 0);
-    this.hp = PLAYER.maxHp;
+    this.hp = this.maxHp;
     this.dead = false;
     this.protection = 1.5;
     this.dodgeCd = 0;
+    this.floatT = 0;
     this.model.root.visible = true;
     this.model.root.rotation.y = yaw + Math.PI;
   }
 
   update(dt: number, input: Input, yaw: number, pitch: number, colliders: THREE.Box3[]) {
     const b = this.body;
+    const h = this.hero;
     this.protection = Math.max(0, this.protection - dt);
+    this.cdE = Math.max(0, this.cdE - dt);
+    this.cdR = Math.max(0, this.cdR - dt);
+    this.dodgeCd = Math.max(0, this.dodgeCd - dt);
+    this.floatT = Math.max(0, this.floatT - dt);
     if (this.dead) return;
+    this.ult = Math.min(1, this.ult + ULT_PER_SECOND * dt);
+
     const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const wish = new THREE.Vector3();
-    if (input.down('KeyW')) wish.add(fwd);
-    if (input.down('KeyS')) wish.sub(fwd);
-    if (input.down('KeyD')) wish.add(right);
-    if (input.down('KeyA')) wish.sub(right);
+    if (input.locked) {
+      if (input.down('KeyW')) wish.add(fwd);
+      if (input.down('KeyS')) wish.sub(fwd);
+      if (input.down('KeyD')) wish.add(right);
+      if (input.down('KeyA')) wish.sub(right);
+    }
     if (wish.lengthSq() > 0) wish.normalize();
 
-    this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     if ((input.hit('ShiftLeft') || input.hit('ShiftRight')) && this.dodgeCd === 0) {
-      this.dodgeT = PLAYER.dodgeTime;
-      this.dodgeCd = PLAYER.dodgeCooldown;
+      this.dodgeT = h.dodge.time;
+      this.dodgeCd = h.dodge.cd;
       this.dodgeDir.copy(wish.lengthSq() > 0 ? wish : fwd);
     }
 
     if (this.dodgeT > 0) {
       this.dodgeT -= dt;
-      b.vel.x = this.dodgeDir.x * PLAYER.dodgeSpeed;
-      b.vel.z = this.dodgeDir.z * PLAYER.dodgeSpeed;
+      b.vel.x = this.dodgeDir.x * h.dodge.speed;
+      b.vel.z = this.dodgeDir.z * h.dodge.speed;
       b.vel.y = Math.max(b.vel.y, 0);
     } else {
-      const target = wish.multiplyScalar(PLAYER.speed);
-      const k = b.grounded ? 1 : PLAYER.airControl;
+      const target = wish.multiplyScalar(h.speed);
+      const k = b.grounded ? 1 : this.floatT > 0 ? 0.8 : 0.35;
       const a = 1 - Math.exp(-14 * k * dt);
       b.vel.x += (target.x - b.vel.x) * a;
       b.vel.z += (target.z - b.vel.z) * a;
-      if (b.grounded && input.hit('Space')) b.vel.y = PLAYER.jump;
-      b.vel.y -= GRAVITY * dt;
+      if (b.grounded && input.hit('Space')) b.vel.y = h.jump;
+      const g = this.floatT > 0 && b.vel.y < 0 ? GRAVITY * 0.15 : GRAVITY;
+      b.vel.y -= g * dt;
     }
 
     b.pos.addScaledVector(b.vel, dt);

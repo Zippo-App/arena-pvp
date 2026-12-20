@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { buildArena, PALETTE } from './arena';
 import { ThirdPersonCamera } from './camera';
 import { Input } from './input';
-import { Player, PLAYER } from './player';
+import { Player } from './player';
 import { Dummy, Projectiles } from './combat';
-import { Effects } from './fx';
+import { Effects, Tweens, explosion } from './fx';
 import { Hud } from './hud';
 import { Net, randomRoomCode, ROOM_CODE_CHARS, type PlayerState } from './net';
-import { LOOKS, RemotePlayer } from './remote';
+import { RemotePlayer } from './remote';
+import { HEROES, FIREBALL, ULT_DAMAGE, type ShotDef } from './heroes';
+import { Abilities, ABILITY, type AbilityMsg, type AoeTarget } from './abilities';
 
 // --- Renderer e scena ---
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -49,8 +51,9 @@ const tpc = new ThirdPersonCamera(camera);
 const fx = new Effects(scene);
 const shots = new Projectiles(scene, fx);
 const hud = new Hud();
-const lookIndex = Math.floor(Math.random() * LOOKS.length);
-let player = new Player(arena.spawns[0], LOOKS[lookIndex]);
+const tweens = new Tweens();
+let heroIndex = Math.min(Number(localStorage.getItem('arena-hero') ?? 0) || 0, HEROES.length - 1);
+let player = new Player(heroIndex);
 let myName = '';
 let kills = 0;
 let deaths = 0;
@@ -58,7 +61,6 @@ let respawnAt = 0; // istante (ms) del respawn, in tempo reale
 let killerName = '';
 const dummies: Dummy[] = [];
 
-const FIRE_RATE = 0.2;
 const SEND_RATE = 1 / 20;
 let fireCd = 0;
 let sendTimer = 0;
@@ -81,6 +83,52 @@ if (hashCode) {
 codeInput.addEventListener('input', () => {
   codeInput.value = [...codeInput.value.toUpperCase()].filter((c) => ROOM_CODE_CHARS.includes(c)).join('');
 });
+
+function heroCards(containerId: string, onPick: (i: number) => void) {
+  const box = $(containerId);
+  box.innerHTML = '';
+  HEROES.forEach((h, i) => {
+    const c = document.createElement('div');
+    c.className = 'hero-card' + (i === heroIndex ? ' sel' : '');
+    c.style.setProperty('--c', '#' + h.look.glow.toString(16).padStart(6, '0'));
+    c.innerHTML = `<h3>${h.name}</h3><div class="role">${h.role}</div><p>${h.desc}</p>
+      <ul><li>Clic destro: ${h.abilities.rmb.name}</li><li>E: ${h.abilities.e.name}</li><li>Q: ${h.abilities.q.name}</li></ul>`;
+    c.addEventListener('click', () => {
+      heroIndex = i;
+      localStorage.setItem('arena-hero', String(i));
+      box.querySelectorAll('.hero-card').forEach((el, j) => el.classList.toggle('sel', j === i));
+      onPick(i);
+    });
+    box.appendChild(c);
+  });
+}
+heroCards('hero-pick', () => {});
+heroCards('hero-swap', () => swapHero());
+
+/** cambia eroe durante la partita: rinasce subito con il nuovo personaggio */
+function swapHero() {
+  if (mode === 'menu' || player.hero === HEROES[heroIndex]) return;
+  scene.remove(player.model.root);
+  const k = kills, d = deaths;
+  player = new Player(heroIndex);
+  kills = k; deaths = d;
+  scene.add(player.model.root);
+  const sp = pickSpawn();
+  player.respawn(sp, tpc.yaw);
+  setupHeroHud();
+  sendState();
+}
+
+function setupHeroHud() {
+  const h = player.hero;
+  hud.buildSlots(`${h.name} · ${h.role}`, [
+    ['DESTRO', h.abilities.rmb.name, false],
+    ['E', h.abilities.e.name, false],
+    ['SHIFT', 'Schivata', false],
+    ['Q', h.abilities.q.name, true],
+  ]);
+  hud.setHp(player.hp, player.maxHp);
+}
 
 function readName() {
   myName = nameInput.value.trim().slice(0, 14) || 'Eroe';
@@ -139,12 +187,13 @@ function start(m: Mode, code?: string) {
     $('room-info').innerHTML = `Codice stanza<b>${code}</b>Condividilo con i tuoi amici`;
     setupNet(net);
   }
+  player = new Player(heroIndex);
   scene.add(player.model.root);
   const sp = pickSpawn();
   player.respawn(sp, sp.z > 0 ? 0 : Math.PI);
   player.protection = 0;
   tpc.yaw = sp.z > 0 ? 0 : Math.PI;
-  hud.setHp(player.hp, PLAYER.maxHp);
+  setupHeroHud();
   menu.classList.add('hidden');
   input.lock();
   updateRoomBadge();
@@ -181,15 +230,15 @@ function setupNet(n: Net) {
     if (!r) { r = new RemotePlayer(id, scene, s.c); remotes.set(id, r); }
     r.receive(s);
   };
-  n.onShot = (id, s) => {
-    const r = remotes.get(id);
-    shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), r?.look.glow ?? 0xffffff, false);
+  n.onShot = (_id, s) => {
+    shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), s.k === 1 ? FIREBALL : (HEROES[s.h] ?? HEROES[0]).shot, false);
   };
+  n.onAbility = (_id, a) => abilities.play(a, false);
   n.onHit = (from, h) => {
     if (player.dead) return;
-    const killed = player.takeDamage(h.dmg);
+    const killed = player.takeDamage(h.dmg, h.kb);
     hud.hurt();
-    hud.setHp(player.hp, PLAYER.maxHp);
+    hud.setHp(player.hp, player.maxHp);
     if (killed) {
       deaths++;
       respawnAt = performance.now() + 3000;
@@ -218,10 +267,109 @@ function sendState() {
   if (!net) return;
   const b = player.body;
   const s: PlayerState = {
-    n: myName, c: lookIndex, p: r3(b.pos), v: r3(b.vel), y: +tpc.yaw.toFixed(3), pi: +tpc.pitch.toFixed(3),
+    n: myName, c: heroIndex, p: r3(b.pos), v: r3(b.vel), y: +tpc.yaw.toFixed(3), pi: +tpc.pitch.toFixed(3),
     hp: player.hp, a: player.aiming > 0.5 ? 1 : 0, g: b.grounded ? 1 : 0, dead: player.dead ? 1 : 0, k: kills, d: deaths,
   };
   net.sendState(s);
+}
+
+// --- Abilità ---
+function dealt(point: THREE.Vector3, dmg: number) {
+  player.ult = Math.min(1, player.ult + dmg / ULT_DAMAGE);
+  hud.damageNumber(point, camera, dmg);
+  hud.hit(false);
+}
+
+/** bersagli dei danni ad area: giocatori remoti vivi + manichini */
+function aoeTargets(): AoeTarget[] {
+  const list: AoeTarget[] = [];
+  for (const r of remotes.values()) {
+    if (!r.alive) continue;
+    list.push({ pos: r.model.root.position, apply: (dmg, kb) => net?.sendHit(r.id, { dmg, kb }) });
+  }
+  for (const d of dummies) {
+    if (!d.alive) continue;
+    list.push({ pos: d.root.position, apply: (dmg) => d.damage(dmg) });
+  }
+  return list;
+}
+
+const abilities = new Abilities(scene, fx, tweens, arena, aoeTargets, dealt);
+shots.onExplode = (p, def, owned) => {
+  explosion(scene, tweens, fx, p, def.aoe!.radius, def.color);
+  if (owned) abilities.aoe(p, def.aoe!.radius, def.aoe!.damage, 6, 5);
+};
+
+function cast(m: AbilityMsg) {
+  abilities.play(m, true);
+  net?.sendAbility(m);
+}
+
+function shoot(def: ShotDef, kind: 0 | 1) {
+  scene.updateMatrixWorld();
+  player.model.muzzle.getWorldPosition(muzzle);
+  const targets = [...dummies.map((d) => d.hitbox), ...[...remotes.values()].filter((r) => r.alive).map((r) => r.hitbox)];
+  const aim = tpc.aimPoint(arena.solids, targets);
+  shots.fire(muzzle, aim, def, true);
+  net?.sendShot({ o: r3(muzzle), t: r3(aim), h: heroIndex, k: kind });
+}
+
+const v3 = (v: THREE.Vector3) => r3(v);
+
+const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug: ultimate sempre carica, per le prove
+
+function useAbilities() {
+  if (!input.locked || player.dead) return;
+  if (DEBUG) player.ult = 1;
+  const h = player.hero;
+  const b = player.body;
+  const fwd = tpc.forward();
+  if (input.hit('Mouse2') && player.cdR === 0) {
+    player.cdR = h.abilities.rmb.cd;
+    if (h.id === 'earth') {
+      cast({ k: 'slam', p: v3(b.pos) });
+    } else {
+      b.vel.y = 13;
+      b.vel.addScaledVector(fwd, 4);
+      player.floatT = 1.6;
+      cast({ k: 'wings', p: v3(b.pos) });
+    }
+  }
+  if (input.hit('KeyE') && player.cdE === 0) {
+    player.cdE = h.abilities.e.cd;
+    if (h.id === 'earth') {
+      const snapped = Math.round(tpc.yaw / (Math.PI / 2)) * (Math.PI / 2);
+      const at = b.pos.clone().addScaledVector(fwd, ABILITY.wall.dist);
+      cast({ k: 'wall', p: v3(at), y: snapped });
+    } else {
+      shoot(FIREBALL, 1);
+    }
+  }
+  if (input.hit('KeyQ') && player.ult >= 1) {
+    player.ult = 0;
+    if (h.id === 'earth') {
+      // il macigno cade dove si mira (entro la gittata)
+      const aim = tpc.aimPoint(arena.solids);
+      const from = b.pos.clone();
+      const dir = aim.clone().sub(from);
+      if (dir.length() > ABILITY.rockfall.range) aim.copy(from.addScaledVector(dir.normalize(), ABILITY.rockfall.range));
+      aim.y = groundHeight(aim);
+      cast({ k: 'rockfall', p: v3(aim) });
+    } else {
+      b.vel.y = 9;
+      player.floatT = 2.2;
+      cast({ k: 'nova', p: v3(b.pos) });
+    }
+  }
+}
+
+/** altezza del terreno sotto un punto (cima dei blocchi o pavimento) */
+function groundHeight(p: THREE.Vector3) {
+  let y = 0;
+  for (const c of arena.colliders) {
+    if (p.x >= c.min.x && p.x <= c.max.x && p.z >= c.min.z && p.z <= c.max.z && c.max.y <= p.y + 0.3 && c.max.y > y) y = c.max.y;
+  }
+  return y;
 }
 
 addEventListener('resize', () => {
@@ -261,21 +409,17 @@ function frame(time?: number) {
         const sp = pickSpawn();
         player.respawn(sp, tpc.yaw);
         hud.setDeath(null);
-        hud.setHp(player.hp, PLAYER.maxHp);
+        hud.setHp(player.hp, player.maxHp);
         sendState();
       }
     }
 
     fireCd -= dt;
     if (input.locked && input.fire && fireCd <= 0 && !player.dead) {
-      fireCd = FIRE_RATE;
-      scene.updateMatrixWorld();
-      player.model.muzzle.getWorldPosition(muzzle);
-      const targets = [...dummies.map((d) => d.hitbox), ...[...remotes.values()].filter((r) => r.alive).map((r) => r.hitbox)];
-      const aim = tpc.aimPoint(arena.solids, targets);
-      shots.fire(muzzle, aim, LOOKS[lookIndex].glow, true);
-      net?.sendShot({ o: r3(muzzle), t: r3(aim) });
+      fireCd = player.hero.fireRate;
+      shoot(player.hero.shot, 0);
     }
+    useAbilities();
 
     for (const r of remotes.values()) r.update(dt);
     const targets = [
@@ -285,6 +429,7 @@ function frame(time?: number) {
     ];
     shots.update(dt, arena.solids, targets, (e) => {
       if (e.remoteId) net?.sendHit(e.remoteId, { dmg: e.damage });
+      player.ult = Math.min(1, player.ult + e.damage / ULT_DAMAGE);
       hud.hit(e.kill);
       hud.damageNumber(e.point, camera, e.damage);
     }, player.hitbox);
@@ -293,7 +438,8 @@ function frame(time?: number) {
     sendTimer -= dt;
     if (sendTimer <= 0) { sendTimer = SEND_RATE; sendState(); }
 
-    hud.setCooldown(player.dodgeCd / PLAYER.dodgeCooldown);
+    const h = player.hero;
+    hud.setSlots([player.cdR / h.abilities.rmb.cd, player.cdE / h.abilities.e.cd, player.dodgeCd / h.dodge.cd, player.ult]);
     const tab = input.down('Tab');
     hud.showScoreboard(tab, tab ? [
       { name: myName, k: kills, d: deaths, me: true },
@@ -302,6 +448,7 @@ function frame(time?: number) {
   }
 
   fx.update(dt);
+  tweens.update(dt);
   crystal.rotation.y += dt * 0.8;
   crystal.position.y = 5.6 + Math.sin(t * 1.5) * 0.25;
   hud.update(dt);

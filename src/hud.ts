@@ -6,7 +6,7 @@ export class Hud {
   private hitmarker = $('hitmarker');
   private hpFill = $('hp-fill');
   private hpText = $('hp-text');
-  private dodgeCd = $('slot-dodge').querySelector('.cd') as HTMLElement;
+  private slots: { cd: HTMLElement; el: HTMLElement }[] = [];
   private layer = $('damage-layer');
   private hitTimer = 0;
   private vignette = $('vignette');
@@ -63,8 +63,39 @@ export class Hud {
     this.hpText.textContent = `${Math.ceil(hp)} / ${max}`;
   }
 
-  setCooldown(frac: number) {
-    this.dodgeCd.style.height = `${frac * 100}%`;
+  /** crea le caselle delle abilità: [tasto, nome, è l'ultimate] */
+  buildSlots(heroName: string, slots: [string, string, boolean][]) {
+    $('hero-label').textContent = heroName.toUpperCase();
+    const box = $('bottom-right');
+    box.innerHTML = '';
+    this.slots = slots.map(([key, name, ult]) => {
+      const el = document.createElement('div');
+      el.className = 'slot' + (ult ? ' ult' : '');
+      const cd = document.createElement('div');
+      cd.className = 'cd';
+      const b = document.createElement('b');
+      b.textContent = key;
+      const sm = document.createElement('small');
+      sm.textContent = name;
+      el.append(cd, b, sm);
+      box.appendChild(el);
+      return { cd, el };
+    });
+  }
+
+  /** frazioni di ricarica (0 = pronta); per l'ultimate la carica (1 = pronta) */
+  setSlots(values: number[]) {
+    values.forEach((v, i) => {
+      const s = this.slots[i];
+      if (!s) return;
+      if (s.el.classList.contains('ult')) {
+        s.cd.style.height = `${(1 - v) * 100}%`;
+        s.el.classList.toggle('ready', v >= 1);
+        (s.el.querySelector('b') as HTMLElement).textContent = v >= 1 ? 'Q' : `${Math.floor(v * 100)}%`;
+      } else {
+        s.cd.style.height = `${v * 100}%`;
+      }
+    });
   }
 
   hit(kill: boolean) {

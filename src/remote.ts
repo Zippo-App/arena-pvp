@@ -1,24 +1,9 @@
 import * as THREE from 'three';
-import { HeroModel, type HeroLook } from './character';
+import { HeroModel } from './character';
+import { HEROES, type HeroDef } from './heroes';
 import type { PlayerState } from './net';
 
 interface Snap { t: number; p: THREE.Vector3; y: number; pi: number }
-
-/** Colori per distinguere i giocatori finché non arrivano gli eroi del passo 3. */
-export const LOOKS: HeroLook[] = [
-  { skin: 0xb9765a, body: 0x6f8fae, accent: 0x8a4f38, glow: 0x3fd6b0 },
-  { skin: 0xc9906e, body: 0xb5533c, accent: 0x5e3426, glow: 0xffb35c },
-  { skin: 0x9c6a52, body: 0x6c8f5a, accent: 0x4a3a2a, glow: 0xd9f06a },
-  { skin: 0xd8a888, body: 0x7d5e9e, accent: 0x3d2d4a, glow: 0xff7ad9 },
-  { skin: 0xa8705a, body: 0xd9a441, accent: 0x6b4a1e, glow: 0x6ad9ff },
-  { skin: 0xc08468, body: 0x4f6b7a, accent: 0x2a3a42, glow: 0xff5a5a },
-];
-
-export function lookFor(id: string) {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return LOOKS[Math.abs(h) % LOOKS.length];
-}
 
 const INTERP_DELAY = 100; // ms: si mostra il passato recente per avere movimenti fluidi
 
@@ -66,16 +51,18 @@ export class RemotePlayer {
   state: PlayerState | null = null;
   private snaps: Snap[] = [];
   private tag: NameTag;
-  look: HeroLook;
+  hero: HeroDef;
+  private heroIndex: number;
 
-  constructor(public id: string, private scene: THREE.Scene, lookIndex: number) {
-    this.look = LOOKS[lookIndex % LOOKS.length] ?? lookFor(id);
-    this.model = new HeroModel(this.look);
+  constructor(public id: string, private scene: THREE.Scene, heroIndex: number) {
+    this.heroIndex = heroIndex;
+    this.hero = HEROES[heroIndex] ?? HEROES[0];
+    this.model = new HeroModel(this.hero.look);
     this.hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.9, 8), new THREE.MeshBasicMaterial({ visible: false }));
     this.hitbox.position.y = 0.95;
     this.hitbox.userData.remoteId = id;
     this.model.root.add(this.hitbox);
-    this.tag = new NameTag(this.look.glow);
+    this.tag = new NameTag(this.hero.look.glow);
     this.tag.sprite.position.y = 2.6;
     this.model.root.add(this.tag.sprite);
     this.model.root.visible = false;
@@ -86,10 +73,11 @@ export class RemotePlayer {
   get alive() { return !!this.state && !this.state.dead; }
 
   receive(s: PlayerState) {
+    if (s.c !== this.heroIndex && HEROES[s.c]) this.setHero(s.c);
     this.state = s;
     this.snaps.push({ t: performance.now(), p: new THREE.Vector3(...s.p), y: s.y, pi: s.pi });
     if (this.snaps.length > 20) this.snaps.shift();
-    this.tag.draw(s.n, Math.max(0, s.hp) / 200);
+    this.tag.draw(s.n, Math.max(0, s.hp) / this.hero.hp);
   }
 
   update(dt: number) {
@@ -115,6 +103,20 @@ export class RemotePlayer {
     this.model.root.position.copy(pos);
     this.model.root.rotation.y = yaw + Math.PI;
     this.model.animate(dt, Math.hypot(s.v[0], s.v[2]), !!s.g, s.a, pitch);
+  }
+
+  /** l'altro giocatore ha cambiato eroe: ricostruisci il modello */
+  private setHero(i: number) {
+    this.heroIndex = i;
+    this.hero = HEROES[i];
+    const old = this.model.root;
+    this.model = new HeroModel(this.hero.look);
+    this.model.root.add(this.hitbox);
+    this.scene.remove(old);
+    this.scene.add(this.model.root);
+    this.tag = new NameTag(this.hero.look.glow);
+    this.tag.sprite.position.y = 2.6;
+    this.model.root.add(this.tag.sprite);
   }
 
   dispose() {

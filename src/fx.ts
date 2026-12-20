@@ -37,3 +37,60 @@ export class Effects {
     }
   }
 }
+
+interface Tween { t: number; dur: number; step: (k: number) => void; end?: () => void }
+
+/** Animazioni a tempo (esplosioni, onde d'urto, muri che salgono…). */
+export class Tweens {
+  private list: Tween[] = [];
+  add(dur: number, step: (k: number) => void, end?: () => void) {
+    this.list.push({ t: 0, dur, step, end });
+    step(0);
+  }
+  update(dt: number) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const tw = this.list[i];
+      tw.t += dt;
+      const k = Math.min(tw.t / tw.dur, 1);
+      tw.step(k);
+      if (k >= 1) { this.list.splice(i, 1); tw.end?.(); }
+    }
+  }
+}
+
+/** sfera che si espande e svanisce */
+export function explosion(scene: THREE.Scene, tw: Tweens, fx: Effects, p: THREE.Vector3, radius: number, color: number) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7 }));
+  m.position.copy(p);
+  scene.add(m);
+  fx.impact(p, color, 24);
+  fx.impact(p, 0xffe9b0, 12);
+  tw.add(0.4, (k) => {
+    m.scale.setScalar(radius * (0.3 + 0.7 * Math.sqrt(k)));
+    (m.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - k);
+  }, () => { scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
+}
+
+/** anello piatto che si allarga sul terreno */
+export function shockwave(scene: THREE.Scene, tw: Tweens, p: THREE.Vector3, radius: number, color: number, dur = 0.45) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.copy(p).add(new THREE.Vector3(0, 0.08, 0));
+  scene.add(m);
+  tw.add(dur, (k) => {
+    m.scale.setScalar(0.5 + radius * k);
+    (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+  }, () => { scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
+}
+
+/** cerchio di avviso sul terreno che si riempie fino all'impatto */
+export function warning(scene: THREE.Scene, tw: Tweens, p: THREE.Vector3, radius: number, color: number, dur: number) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.15, radius, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
+  g.add(ring, fill);
+  g.rotation.x = -Math.PI / 2;
+  g.position.copy(p).add(new THREE.Vector3(0, 0.06, 0));
+  scene.add(g);
+  tw.add(dur, (k) => fill.scale.setScalar(Math.max(k, 0.01)), () => scene.remove(g));
+}

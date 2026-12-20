@@ -11,6 +11,9 @@ Gioco web 3D di combattimento PVP in terza persona, da giocare tra amici diretta
 | WASD | Movimento |
 | Mouse | Mira |
 | Clic sinistro | Attacco base |
+| Clic destro | Abilità 1 |
+| E | Abilità 2 |
+| Q | Ultimate (si carica facendo danni) |
 | Spazio | Salto |
 | Shift | Schivata |
 | Tab | Classifica |
@@ -30,8 +33,21 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 1. ✅ **Base giocabile**: arena, telecamera in terza persona con mirino, movimento, salto, schivata, sparo, manichini da allenamento
 2. ✅ **Multiplayer tra amici**: lobby con codice stanza, fino a 6 giocatori, danni, morte e respawn, kill feed e classifica
-3. ⏳ **Due eroi elementali**: Terra e Fuoco (attacco base, 2 abilità, ultimate, schivata)
+3. ✅ **Due eroi elementali**: Macigno (Terra) e Vampa (Fuoco)
 4. ⏳ **Stile grafico** cartoon definitivo
+
+## Eroi
+
+| | Macigno · Terra | Vampa · Fuoco |
+|---|---|---|
+| Ruolo | Difensore, 260 vita, lento | Attaccante, 180 vita, veloce |
+| Attacco base | Scaglia di pietra: lenta, 38 danni | Raffica di fiammelle: rapida, 13 danni |
+| Clic destro | **Scossa**: onda d'urto attorno a sé che spinge in aria i nemici | **Ali di fiamma**: balzo in alto e planata |
+| E | **Muro di roccia**: muro davanti a sé per 6 secondi, ferma colpi e giocatori | **Palla di fuoco**: esplode all'impatto, danno ad area |
+| Q (ultimate) | **Frana**: un macigno cade dove miri dopo un avviso a terra | **Supernova**: si alza in aria ed esplode attorno a sé |
+| Shift | Schivata corta | Schivata lunga |
+
+I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cambiando i numeri.
 
 ## Tecnologie
 
@@ -58,7 +74,9 @@ Poi apri l'indirizzo che compare nel terminale.
 | `src/arena.ts` | Costruzione della mappa e palette dei colori |
 | `src/player.ts` | Movimento del giocatore, salto e schivata |
 | `src/camera.ts` | Telecamera sopra la spalla e mira |
-| `src/character.ts` | Modello segnaposto del personaggio |
+| `src/character.ts` | Modelli 3D dei due eroi |
+| `src/heroes.ts` | Statistiche degli eroi (vita, velocità, danni, ricariche) |
+| `src/abilities.ts` | Abilità e ultimate |
 | `src/combat.ts` | Proiettili e manichini |
 | `src/physics.ts` | Collisioni con la mappa |
 | `src/toon.ts` | Materiali cartoon e contorni |

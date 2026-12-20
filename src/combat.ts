@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { part, toon } from './toon';
 import { PALETTE } from './arena';
 import { Effects } from './fx';
+import type { ShotDef } from './heroes';
 
 /** Manichino da allenamento: bersaglio con vita che si rialza dopo qualche secondo. */
 export class Dummy {
@@ -77,7 +78,7 @@ export class Dummy {
   }
 }
 
-interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number; owned: boolean }
+interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number; owned: boolean; def: ShotDef }
 
 export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean; remoteId?: string }
 
@@ -88,47 +89,49 @@ export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean;
 export class Projectiles {
   private list: Projectile[] = [];
   private ray = new THREE.Raycaster();
-  private geo = new THREE.SphereGeometry(0.14, 10, 8);
-  speed = 60;
-  damage = 25;
+  private geo = new THREE.SphereGeometry(1, 10, 8);
+  /** chiamata quando un colpo esplosivo esplode (per tutti, owned indica se è nostro) */
+  onExplode: (p: THREE.Vector3, def: ShotDef, owned: boolean) => void = () => {};
 
   constructor(private scene: THREE.Scene, private fx: Effects) {}
 
-  fire(from: THREE.Vector3, to: THREE.Vector3, color: number, owned = true) {
-    const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color }));
+  fire(from: THREE.Vector3, to: THREE.Vector3, def: ShotDef, owned = true) {
+    const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color }));
+    mesh.scale.setScalar(def.size);
     mesh.position.copy(from);
-    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35 }));
+    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.35 }));
     glow.scale.setScalar(1.9);
     mesh.add(glow);
-    mesh.userData.color = color;
     this.scene.add(mesh);
-    this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2, owned });
+    this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2.5, owned, def });
   }
 
-  /** targets: hitbox di manichini e giocatori remoti; ignore: hitbox da non considerare (sé stessi) */
+  /** targets: hitbox di manichini e giocatori; ignore: la nostra hitbox (per i nostri colpi) */
   update(dt: number, solids: THREE.Object3D[], targets: THREE.Object3D[], onHit: (e: HitEvent) => void, ignore?: THREE.Object3D) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
-      const step = this.speed * dt;
+      const step = p.def.speed * dt;
       this.ray.set(p.mesh.position, p.dir);
-      this.ray.far = step;
+      this.ray.far = step + p.def.size * 0.5;
       const hit = this.ray.intersectObjects([...solids, ...targets], false).find((h) => !(p.owned && h.object === ignore));
       p.life -= dt;
       if (hit) {
         const dummy = hit.object.userData.dummy as Dummy | undefined;
         const remoteId = hit.object.userData.remoteId as string | undefined;
         if (p.owned && dummy && dummy.alive) {
-          const kill = dummy.damage(this.damage);
-          onHit({ point: hit.point.clone(), damage: this.damage, kill });
+          const kill = dummy.damage(p.def.damage);
+          onHit({ point: hit.point.clone(), damage: p.def.damage, kill });
           this.fx.impact(hit.point, 0xffd26a, 12);
         } else if (p.owned && remoteId) {
-          onHit({ point: hit.point.clone(), damage: this.damage, kill: false, remoteId });
+          onHit({ point: hit.point.clone(), damage: p.def.damage, kill: false, remoteId });
           this.fx.impact(hit.point, 0xffd26a, 12);
         } else {
-          this.fx.impact(hit.point, p.mesh.userData.color, 8);
+          this.fx.impact(hit.point, p.def.color, 8);
         }
+        if (p.def.aoe) this.onExplode(hit.point.clone().addScaledVector(p.dir, -0.3), p.def, p.owned);
         this.remove(i);
       } else if (p.life <= 0) {
+        if (p.def.aoe) this.onExplode(p.mesh.position.clone(), p.def, p.owned);
         this.remove(i);
       } else {
         p.mesh.position.addScaledVector(p.dir, step);

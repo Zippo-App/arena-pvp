@@ -1,9 +1,10 @@
 import { joinRoom, type MessageAction, type Room } from 'trystero';
+import type { AbilityMsg } from './abilities';
 
 /** Stato di un giocatore inviato agli altri ~20 volte al secondo. */
 export interface PlayerState {
   n: string; // nome
-  c: number; // indice del colore
+  c: number; // indice dell'eroe (HEROES)
   p: [number, number, number]; // posizione dei piedi
   v: [number, number, number]; // velocità
   y: number; // yaw
@@ -16,8 +17,8 @@ export interface PlayerState {
   d: number; // morti
 }
 
-export interface ShotMsg { o: [number, number, number]; t: [number, number, number] }
-export interface HitMsg { dmg: number }
+export interface ShotMsg { o: [number, number, number]; t: [number, number, number]; h: number; k: 0 | 1 }
+export interface HitMsg { dmg: number; kb?: [number, number, number] }
 export interface KillMsg { victim: string; killer: string }
 
 export const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -114,6 +115,7 @@ export class Net {
   onShot: (id: string, s: ShotMsg) => void = () => {};
   onHit: (from: string, h: HitMsg) => void = () => {};
   onKill: (k: KillMsg) => void = () => {};
+  onAbility: (id: string, a: AbilityMsg) => void = () => {};
   onLeave: (id: string) => void = () => {};
   onJoin: (id: string) => void = () => {};
 
@@ -123,6 +125,7 @@ export class Net {
     this.t.on('sh', (s, id) => this.onShot(id, s));
     this.t.on('hit', (h, id) => this.onHit(id, h));
     this.t.on('kill', (k) => this.onKill(k));
+    this.t.on('ab', (a, id) => this.onAbility(id, a));
     this.t.onJoin((id) => this.onJoin(id));
     this.t.onLeave((id) => this.onLeave(id));
     this.t.selfId.then((id) => (this.selfId = id));
@@ -134,6 +137,7 @@ export class Net {
   sendShot(s: ShotMsg) { this.t.send('sh', s); }
   sendHit(target: string, h: HitMsg) { this.t.send('hit', h, target); }
   sendKill(k: KillMsg) { this.t.send('kill', k); }
+  sendAbility(a: AbilityMsg) { this.t.send('ab', a); }
 
   leave() { this.t.leave(); }
 }

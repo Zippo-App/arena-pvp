@@ -91,3 +91,22 @@ body { font-family: 'Nunito', system-ui, sans-serif; color: #f4ead8; user-select
 #scoreboard td { padding: 6px 8px; border-top: 1px solid rgba(244,234,216,.15); font-size: 17px; }
 #scoreboard th:not(:first-child), #scoreboard td:not(:first-child) { text-align: center; }
 #scoreboard tr.me td { color: #ffd26a; }
+
+/* --- Abilità ed eroi --- */
+.slot { width: 76px; height: 70px; }
+.slot small { text-align: center; line-height: 1.1; padding: 0 3px; }
+.slot.ult { border-color: #ffd26a; }
+.slot.ult.ready { box-shadow: 0 0 14px #ffd26a, inset 0 0 12px rgba(255,210,106,.5); animation: pulse 1s infinite alternate; }
+@keyframes pulse { to { box-shadow: 0 0 24px #ffb35c, inset 0 0 16px rgba(255,210,106,.7); } }
+.heroes { display: flex; gap: 12px; justify-content: center; margin-bottom: 8px; }
+.hero-card { pointer-events: auto; cursor: pointer; width: 220px; padding: 12px 14px; text-align: left; border-radius: 10px;
+  border: 2px solid rgba(244,234,216,.35); background: rgba(0,0,0,.3); transition: transform .1s; }
+.hero-card:hover { transform: translateY(-2px); }
+.hero-card.sel { border-color: var(--c); box-shadow: 0 0 0 2px var(--c), 0 0 18px var(--c); }
+.hero-card h3 { font-family: 'Lilita One', sans-serif; font-size: 24px; color: var(--c); letter-spacing: 1px; }
+.hero-card .role { font-size: 12px; opacity: .75; text-transform: uppercase; letter-spacing: 1px; }
+.hero-card p { font-size: 13px; margin-top: 6px; opacity: .9; }
+.hero-card ul { list-style: none; font-size: 12px; margin-top: 6px; opacity: .85; }
+.heroes.small .hero-card { width: 150px; padding: 8px 10px; }
+.heroes.small .hero-card p, .heroes.small .hero-card ul { display: none; }
+.heroes.small .hero-card h3 { font-size: 18px; }

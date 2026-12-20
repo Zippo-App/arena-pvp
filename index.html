@@ -14,13 +14,11 @@
       <div id="crosshair"><span></span><span></span><span></span><span></span></div>
       <div id="hitmarker"></div>
       <div id="bottom-left">
-        <div class="hp-label">VITA</div>
+        <div class="hp-label" id="hero-label">VITA</div>
         <div id="hp-bar"><div id="hp-fill"></div></div>
         <div id="hp-text">200 / 200</div>
       </div>
-      <div id="bottom-right">
-        <div class="slot" id="slot-dodge"><div class="cd"></div><b>SHIFT</b><small>Schivata</small></div>
-      </div>
+      <div id="bottom-right"></div>
       <div id="damage-layer"></div>
       <div id="vignette"></div>
       <div id="room-badge"></div>
@@ -34,6 +32,8 @@
         <h1>ARENA PVP</h1>
         <p class="sub">Prototipo · multiplayer tra amici</p>
         <label class="field">Il tuo nome<input id="name" maxlength="14" autocomplete="off" /></label>
+        <div class="field">Scegli l'eroe</div>
+        <div class="heroes" id="hero-pick"></div>
         <div class="row">
           <button id="btn-create">Crea partita</button>
           <button id="btn-solo" class="ghost">Allenamento</button>
@@ -46,7 +46,10 @@
         <ul class="keys">
           <li><b>WASD</b> muoviti</li>
           <li><b>Mouse</b> mira</li>
-          <li><b>Clic sinistro</b> spara</li>
+          <li><b>Clic sinistro</b> attacco base</li>
+          <li><b>Clic destro</b> abilità 1</li>
+          <li><b>E</b> abilità 2</li>
+          <li><b>Q</b> ultimate</li>
           <li><b>Spazio</b> salta</li>
           <li><b>Shift</b> schivata</li>
           <li><b>Tab</b> classifica</li>
@@ -58,6 +61,7 @@
         <p id="room-info"></p>
         <div class="col">
           <button id="play">Riprendi</button>
+          <div class="heroes small" id="hero-swap"></div>
           <button id="btn-copy" class="ghost">Copia link d'invito</button>
           <button id="btn-quit" class="ghost">Esci al menu</button>
         </div>
