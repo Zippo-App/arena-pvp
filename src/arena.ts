@@ -3,15 +3,71 @@ import { part, toon, brushTexture } from './toon';
 
 // Palette ispirata alla reference: pietra calda, legno rossiccio, blu polvere, accenti teal
 export const PALETTE = {
-  sand: 0xcdb99a,
-  stone: 0xa89c8c,
-  stoneDark: 0x7d7268,
-  wood: 0x8a4f38,
-  woodDark: 0x5e3426,
-  cloth: 0x6f8fae,
+  sand: 0xc9b48f,
+  stone: 0xb8aa92,
+  stoneDark: 0x8c7e6c,
+  wood: 0x7a5236,
+  woodDark: 0x4a3020,
+  cloth: 0x3f5f8a,
   teal: 0x3fd6b0,
-  sky: 0xd9cfc2,
+  sky: 0xcdd8e0,
 };
+
+/**
+ * Pietra realistica: la grana è proiettata dall'alto, di fronte e di lato (in coordinate del mondo),
+ * così muri lunghi e cubi piccoli hanno la stessa scala di dettaglio.
+ */
+const stoneCache = new Map<number, THREE.MeshStandardMaterial>();
+function stoneMat(color: number, scale = 0.35) {
+  const key = color * 10 + scale;
+  if (stoneCache.has(key)) return stoneCache.get(key)!;
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, map: brushTexture });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uScale = { value: scale };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform float uScale;')
+      .replace('#include <map_fragment>', `
+        vec3 bw = pow(abs(vWN), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+        vec4 tx = texture2D(map, vWP.yz * uScale) * bw.x + texture2D(map, vWP.xz * uScale) * bw.y + texture2D(map, vWP.xy * uScale) * bw.z;
+        diffuseColor *= tx;
+        // blocchi squadrati sui muri: linee di malta orizzontali e verticali sfalsate
+        float row = floor(vWP.y / 0.8);
+        float u = (bw.x > bw.z ? vWP.z : vWP.x) + mod(row, 2.0) * 0.6;
+        float mortar = max(1.0 - smoothstep(0.0, 0.035, abs(fract(vWP.y / 0.8) - 0.0) * 0.8), 1.0 - smoothstep(0.0, 0.035, abs(fract(u / 1.2) - 0.0) * 1.2));
+        diffuseColor.rgb *= 1.0 - mortar * 0.35 * (1.0 - bw.y);`);
+  };
+  m.customProgramCacheKey = () => 'stone';
+  stoneCache.set(key, m);
+  return m;
+}
+
+/** legno con venature per le casse */
+const woodTexture = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c9a07a';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 120; i++) {
+    const y = Math.random() * 256;
+    g.strokeStyle = `rgba(70,40,20,${0.05 + Math.random() * 0.18})`;
+    g.lineWidth = 1 + Math.random() * 3;
+    g.beginPath();
+    g.moveTo(0, y);
+    for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x * 0.03 + i) * 3);
+    g.stroke();
+  }
+  // assi
+  g.fillStyle = 'rgba(40,24,12,0.6)';
+  for (const y of [0, 85, 170]) g.fillRect(0, y, 256, 3);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+})();
 
 export interface Arena {
   group: THREE.Group;
@@ -21,28 +77,53 @@ export interface Arena {
   spawns: THREE.Vector3[];
 }
 
+/** pavimento a lastre di pietra irregolari, con fughe e grana; la stessa tela fa da rilievo */
 function floorTexture() {
+  const size = 1024;
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = size;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#cdb99a';
-  g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = 'rgba(90,70,55,0.35)';
-  g.lineWidth = 4;
-  for (let i = 0; i <= 256; i += 64) {
-    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke();
-    g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke();
+  g.fillStyle = '#6a5a48';
+  g.fillRect(0, 0, size, size);
+  let seed = 4242;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rowH = size / 6;
+  for (let r = 0; r < 6; r++) {
+    let x = -rnd() * 120;
+    while (x < size) {
+      const w = 110 + rnd() * 140;
+      const v = 0.82 + rnd() * 0.2;
+      const R = Math.round(176 * v), G = Math.round(158 * v), B = Math.round(128 * v);
+      g.fillStyle = `rgb(${R},${G},${B})`;
+      const gap = 3;
+      g.beginPath();
+      g.roundRect(x + gap, r * rowH + gap, w - gap * 2, rowH - gap * 2, 10);
+      g.fill();
+      // bordo consumato più scuro
+      g.strokeStyle = 'rgba(60,45,30,0.25)';
+      g.lineWidth = 6;
+      g.stroke();
+      x += w;
+    }
   }
-  for (let i = 0; i < 40; i++) {
-    g.fillStyle = `rgba(120,95,70,${0.05 + Math.random() * 0.08})`;
-    g.fillRect(Math.floor(Math.random() * 4) * 64 + 2, Math.floor(Math.random() * 4) * 64 + 2, 60, 60);
+  grain(g, size);
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(14, 14);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const bump = map.clone();
+  bump.colorSpace = THREE.NoColorSpace;
+  return { map, bump };
+}
+
+/** grana fine (stesso disegno della pietra) */
+function grain(g: CanvasRenderingContext2D, size: number) {
+  for (let i = 0; i < 26000; i++) {
+    const v = Math.random() > 0.5 ? 255 : 0;
+    g.fillStyle = `rgba(${v},${v},${v},${Math.random() * 0.07})`;
+    g.fillRect(Math.random() * size, Math.random() * size, 1 + Math.random() * 2.5, 1 + Math.random() * 2.5);
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(18, 18);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
 }
 
 export function buildArena(): Arena {
@@ -51,7 +132,8 @@ export function buildArena(): Arena {
   const solids: THREE.Object3D[] = [];
   const SIZE = 36;
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 2, SIZE * 2), toon(0xffffff, { map: floorTexture() }));
+  const ft = floorTexture();
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 2, SIZE * 2), new THREE.MeshStandardMaterial({ map: ft.map, bumpMap: ft.bump, bumpScale: 1.5, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   group.add(floor);
@@ -60,7 +142,7 @@ export function buildArena(): Arena {
   /** box con base a quota y */
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number, outline = 0.05) => {
     const m = part(new THREE.BoxGeometry(w, h, d), color, outline);
-    (m.material as THREE.MeshToonMaterial).map = brushTexture;
+    m.material = color === PALETTE.wood ? new THREE.MeshStandardMaterial({ color: 0xb08a68, map: woodTexture, roughness: 0.8 }) : stoneMat(color);
     m.position.set(x, y + h / 2, z);
     group.add(m);
     solids.push(m);
@@ -111,7 +193,8 @@ export function buildArena(): Arena {
 
   // Colonne attorno al centro
   for (const [x, z] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) {
-    const col = part(new THREE.CylinderGeometry(0.9, 1.1, 6, 10), PALETTE.stone, 0.05);
+    const col = part(new THREE.CylinderGeometry(0.9, 1.1, 6, 24), PALETTE.stone, 0.05);
+    col.material = stoneMat(PALETTE.stone);
     col.position.set(x, 3, z);
     group.add(col);
     solids.push(col);
@@ -125,7 +208,8 @@ export function buildArena(): Arena {
     box(0, 0, z, 16, 1.2, 8, PALETTE.stoneDark);
     stairs(0, s * 21, 0, s, 10, 1.2, PALETTE.stone);
     // tendone di stoffa
-    const banner = part(new THREE.BoxGeometry(6, 3.2, 0.2), PALETTE.cloth, 0.03);
+    const banner = part(new THREE.BoxGeometry(6, 3.2, 0.2), 0xffffff, 0.03);
+    banner.material = new THREE.MeshStandardMaterial({ map: bannerTexture(s > 0 ? '#3f5f8a' : '#8a3a2a', '#e8dcc4', true), roughness: 0.95 });
     banner.position.set(0, 4.4, s * 33.8);
     group.add(banner);
   }
@@ -158,9 +242,10 @@ export function buildArena(): Arena {
 }
 
 /** stendardo di stoffa con il simbolo a spirale */
-function bannerTexture(bg: string, fg: string) {
+function bannerTexture(bg: string, fg: string, wide = false) {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 256;
+  void wide;
   const g = c.getContext('2d')!;
   g.fillStyle = bg;
   g.fillRect(0, 0, 128, 256);
@@ -208,9 +293,19 @@ function decorate(group: THREE.Group, SIZE: number) {
   }
 
   // rocce e ciuffi d'erba sparsi vicino ai bordi
-  const rockGeo = new THREE.DodecahedronGeometry(1);
-  const grassMat = toon(0x7f9a5a, {}, 0.15);
-  const grassGeo = new THREE.ConeGeometry(0.12, 0.7, 4);
+  const rockGeo = (() => {
+    const g0 = new THREE.IcosahedronGeometry(1, 2);
+    const p = g0.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(p, i);
+      v.multiplyScalar(1 + Math.sin(v.x * 5.1) * Math.sin(v.y * 4.3) * Math.sin(v.z * 3.7) * 0.25);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g0.computeVertexNormals();
+    return g0;
+  })();
+  const grassMat = toon(0x5a7034, { roughness: 1, side: THREE.DoubleSide });
+  const grassGeo = new THREE.ConeGeometry(0.05, 0.6, 3);
   for (let i = 0; i < 70; i++) {
     const side = Math.floor(rnd() * 4);
     const along = (rnd() * 2 - 1) * (SIZE - 3);
@@ -219,6 +314,7 @@ function decorate(group: THREE.Group, SIZE: number) {
     const z = side < 2 ? (side === 0 ? inset : -inset) : along;
     if (i % 3 === 0) {
       const r = part(rockGeo, rnd() > 0.5 ? 0x8e8478 : 0x9d9284, 0.03);
+      r.material = stoneMat(rnd() > 0.5 ? 0x8e8478 : 0x9d9284, 0.8);
       const sc = 0.3 + rnd() * 0.6;
       r.scale.set(sc * (1 + rnd() * 0.5), sc * 0.7, sc);
       r.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
@@ -226,7 +322,7 @@ function decorate(group: THREE.Group, SIZE: number) {
       group.add(r);
     } else {
       const tuft = new THREE.Group();
-      for (let j = 0; j < 5; j++) {
+      for (let j = 0; j < 14; j++) {
         const b = new THREE.Mesh(grassGeo, grassMat);
         b.position.set((rnd() - 0.5) * 0.4, 0.3, (rnd() - 0.5) * 0.4);
         b.rotation.set((rnd() - 0.5) * 0.6, 0, (rnd() - 0.5) * 0.6);
@@ -245,8 +341,9 @@ function decorate(group: THREE.Group, SIZE: number) {
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), glow);
     lan.add(cage, core);
     cage.scale.set(1, 1, 1);
-    (cage.material as THREE.MeshToonMaterial).transparent = true;
-    (cage.material as THREE.MeshToonMaterial).opacity = 0.55;
+    (cage.material as THREE.MeshStandardMaterial).transparent = true;
+    (cage.material as THREE.MeshStandardMaterial).opacity = 0.55;
+    (cage.material as THREE.MeshStandardMaterial).metalness = 0.8;
     lan.position.set(x + Math.sign(-x) * 1.25, 4.6, z + Math.sign(-z) * 1.25);
     group.add(lan);
   }
@@ -258,12 +355,24 @@ function decorate(group: THREE.Group, SIZE: number) {
   group.add(runes);
 
   // montagne lontane, sfumate dalla nebbia
-  const mountMat = toon(0xb7aa9a, {}, 0);
+  const mountMat = new THREE.MeshStandardMaterial({ color: 0x8a8272, roughness: 1, flatShading: true });
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + rnd() * 0.2;
     const d = 95 + rnd() * 40;
     const h = 25 + rnd() * 30;
-    const m = new THREE.Mesh(new THREE.ConeGeometry(18 + rnd() * 15, h, 6), mountMat);
+    // montagna con creste irregolari
+    const mg = new THREE.ConeGeometry(18 + rnd() * 15, h, 16, 6);
+    const mp = mg.getAttribute('position');
+    for (let k = 0; k < mp.count; k++) {
+      const y = mp.getY(k);
+      if (y > h / 2 - 0.01) continue;
+      const f = 1 + (rnd() - 0.5) * 0.35;
+      mp.setX(k, mp.getX(k) * f);
+      mp.setZ(k, mp.getZ(k) * f);
+      mp.setY(k, y + (rnd() - 0.5) * h * 0.08);
+    }
+    mg.computeVertexNormals();
+    const m = new THREE.Mesh(mg, mountMat);
     m.position.set(Math.cos(a) * d, h / 2 - 2, Math.sin(a) * d);
     m.rotation.y = rnd() * 3;
     group.add(m);

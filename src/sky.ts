@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** Cielo a gradiente caldo, come lo sfondo "carta" delle concept art. */
+/** Cielo realistico: azzurro in alto, foschia chiara all'orizzonte, alone attorno al sole. */
 export function makeSky() {
   const geo = new THREE.SphereGeometry(250, 32, 16);
   const mat = new THREE.ShaderMaterial({
@@ -8,16 +8,19 @@ export function makeSky() {
     depthWrite: false,
     fog: false,
     uniforms: {
-      top: { value: new THREE.Color(0xb9c4c8) },
-      mid: { value: new THREE.Color(0xe6dccd) },
-      bottom: { value: new THREE.Color(0xd9cfc2) },
+      top: { value: new THREE.Color(0x4f86cc) },
+      mid: { value: new THREE.Color(0xcdd8e0) },
+      bottom: { value: new THREE.Color(0xa89c88) },
     },
     vertexShader: `varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; varying vec3 vPos;
       void main() {
         float h = normalize(vPos).y;
-        vec3 c = h > 0.0 ? mix(mid, top, smoothstep(0.0, 0.6, h)) : mix(mid, bottom, smoothstep(0.0, 0.2, -h));
+        vec3 c = h > 0.0 ? mix(mid, top, pow(smoothstep(0.0, 0.7, h), 0.7)) : mix(mid, bottom, smoothstep(0.0, 0.2, -h));
+        vec3 sunDir = normalize(vec3(18.0, 30.0, 12.0));
+        float sd = max(dot(normalize(vPos), sunDir), 0.0);
+        c += vec3(1.0, 0.92, 0.75) * (pow(sd, 400.0) * 2.0 + pow(sd, 12.0) * 0.25);
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,

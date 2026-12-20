@@ -25,8 +25,11 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+// resa dei colori cinematografica: luci forti senza bruciare i bianchi
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PALETTE.sky);
@@ -38,13 +41,13 @@ const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 30
 {
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.45;
+  scene.environmentIntensity = 0.5;
   pm.dispose();
 }
 
-// Luce calda da "studio", come nella reference
-scene.add(new THREE.HemisphereLight(0xfff1dc, 0x6b5a50, 1.4));
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
+// Luce del giorno: cielo azzurro, rimbalzo caldo dal terreno, sole del pomeriggio
+scene.add(new THREE.HemisphereLight(0xcfe2ff, 0x8a7458, 0.8));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
 sun.position.set(18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);

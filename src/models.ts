@@ -29,12 +29,12 @@ interface ElementStyle {
 }
 
 const STYLES: Record<HeroKind, ElementStyle> = {
-  earth: { cloth: 0x8a7650, cloth2: 0x4a3c28, leather: 0x5a4030, metal: 0x8c867a, metalness: 0.15, height: 1.95, width: 1.08, hide: null },
-  fire: { cloth: 0x9a2416, cloth2: 0x40100c, leather: 0x2a1e1a, metal: 0x7a5530, metalness: 0.85, height: 1.85, width: 1, hide: /Acc_Pauldron/ },
-  air: { cloth: 0xc4d2da, cloth2: 0x7aaccc, leather: 0xc8ac88, metal: 0xd8dde2, metalness: 0.9, height: 1.71, width: 0.96, hide: /Acc_Pauldron|Arms_Bracer/ },
-  water: { cloth: 0x1f6696, cloth2: 0x0e2f4a, leather: 0x26323c, metal: 0xc4dce6, metalness: 0.9, height: 1.75, width: 1, hide: /Arms_Bracer/ },
-  lightning: { cloth: 0xd8b024, cloth2: 0x24284e, leather: 0x1c1c22, metal: 0xb87333, metalness: 0.95, height: 1.83, width: 0.98, hide: null },
-  shadow: { cloth: 0x4a2a66, cloth2: 0x15101c, leather: 0x141216, metal: 0x4a4a56, metalness: 0.8, height: 1.72, width: 0.95, hide: /Acc_Pauldron/ },
+  earth: { cloth: 0xb08440, cloth2: 0x5c3f22, leather: 0x3e2a1a, metal: 0x8c867a, metalness: 0.15, height: 1.95, width: 1.08, hide: null },
+  fire: { cloth: 0xe0381c, cloth2: 0x8a1a0c, leather: 0x2a1c18, metal: 0xd89a3a, metalness: 0.9, height: 1.85, width: 1, hide: /Acc_Pauldron/ },
+  air: { cloth: 0xd8e2e8, cloth2: 0x7cc4ec, leather: 0xe2d2b8, metal: 0xe0e6ea, metalness: 0.9, height: 1.71, width: 0.96, hide: /Acc_Pauldron|Arms_Bracer/ },
+  water: { cloth: 0x2aa0e8, cloth2: 0x0a3e7a, leather: 0x1a3550, metal: 0xc4e6f0, metalness: 0.9, height: 1.75, width: 1, hide: /Arms_Bracer/ },
+  lightning: { cloth: 0x2a2e70, cloth2: 0xd8a810, leather: 0x18181e, metal: 0xc07a3a, metalness: 0.95, height: 1.83, width: 0.98, hide: null },
+  shadow: { cloth: 0x8a3ae0, cloth2: 0x24103c, leather: 0x121014, metal: 0x4a4258, metalness: 0.8, height: 1.72, width: 0.95, hide: /Acc_Pauldron/ },
 };
 
 /** ossa del busto: queste seguono le animazioni "da sopra la vita" */

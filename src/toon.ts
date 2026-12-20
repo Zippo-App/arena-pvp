@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Mappa a 3 toni per l'illuminazione "cartoon" (luce, mezzatinta, ombra)
+// Mappa a 3 toni (rimasta per i pochi materiali cartoon che la usano ancora)
 export const gradient = (() => {
   const data = new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 255, 255, 255, 255]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -11,65 +11,58 @@ export const gradient = (() => {
   return tex;
 })();
 
-/** Tessitura "pennellata": macchie morbide che danno un aspetto dipinto a mano. */
-export const brushTexture = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 260; i++) {
-    const x = Math.random() * 256, y = Math.random() * 256;
-    const w = 20 + Math.random() * 60, h = 4 + Math.random() * 10;
-    g.save();
-    g.translate(x, y);
-    g.rotate((Math.random() - 0.5) * 0.6);
-    const v = 215 + Math.floor(Math.random() * 40);
-    g.fillStyle = `rgba(${v},${v - 6},${v - 14},0.5)`;
-    g.beginPath();
-    g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
+/** rumore a più scale disegnato su una tela: grana della pietra, venature, piccole crepe */
+function grain(g: CanvasRenderingContext2D, size: number, strength: number, seed = 1) {
+  let x = seed * 9973;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  for (const [n, r0, r1, a] of [[90, 30, 90, 0.08], [700, 4, 14, 0.1], [9000, 0.6, 2, 0.16]] as const) {
+    for (let i = 0; i < n; i++) {
+      const v = rnd() > 0.5 ? 255 : 0;
+      g.fillStyle = `rgba(${v},${v},${v},${a * strength * rnd()})`;
+      g.beginPath();
+      g.arc(rnd() * size, rnd() * size, r0 + rnd() * (r1 - r0), 0, Math.PI * 2);
+      g.fill();
+    }
   }
+  // piccole crepe
+  g.strokeStyle = `rgba(0,0,0,${0.25 * strength})`;
+  g.lineWidth = 1;
+  for (let i = 0; i < 14; i++) {
+    let px = rnd() * size, py = rnd() * size;
+    g.beginPath();
+    g.moveTo(px, py);
+    for (let k = 0; k < 6; k++) { px += (rnd() - 0.5) * 30; py += (rnd() - 0.5) * 30; g.lineTo(px, py); }
+    g.stroke();
+  }
+}
+
+function canvasTex(c: HTMLCanvasElement, color: boolean) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  if (color) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
+}
+
+/** Tessitura di pietra (chiara, si moltiplica per il colore del materiale) e la sua mappa di rilievo. */
+export const { brushTexture, stoneBump } = (() => {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#d8d8d8';
+  g.fillRect(0, 0, size, size);
+  grain(g, size, 1, 7);
+  return { brushTexture: canvasTex(c, true), stoneBump: canvasTex(c, false) };
 })();
 
-/** Luce di contorno calda (rim light) aggiunta al materiale toon, come nei render stilizzati. */
-function addRim(m: THREE.MeshToonMaterial, strength: number) {
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.rimStrength = { value: strength };
-    sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', 'uniform float rimStrength;\nvoid main() {')
-      .replace(
-        '#include <dithering_fragment>',
-        `float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        gl_FragColor.rgb += vec3(1.0, 0.92, 0.8) * rim * rimStrength;
-        #include <dithering_fragment>`,
-      );
-  };
-  m.customProgramCacheKey = () => `rim${strength}`;
+/** Materiale realistico (il nome resta per compatibilità): superficie opaca con riflessi morbidi dell'ambiente. */
+export function toon(color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}, _rim = 0) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...extra });
 }
 
-export function toon(color: THREE.ColorRepresentation, extra: THREE.MeshToonMaterialParameters = {}, rim = 0.22) {
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradient, ...extra });
-  if (rim > 0) addRim(m, rim);
-  return m;
-}
-
-const outlineMat = new THREE.MeshBasicMaterial({ color: 0x1b1418, side: THREE.BackSide });
-
-/** Contorno scuro stile illustrazione ("inverted hull"): una copia ingrandita vista da dietro. */
-export function addOutline(mesh: THREE.Mesh, thickness = 0.04) {
-  const shell = new THREE.Mesh(mesh.geometry, outlineMat);
-  shell.name = 'outline';
-  const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as THREE.BufferAttribute);
-  const size = box.getSize(new THREE.Vector3());
-  shell.scale.set(1 + thickness * 2 / Math.max(size.x, 0.01), 1 + thickness * 2 / Math.max(size.y, 0.01), 1 + thickness * 2 / Math.max(size.z, 0.01));
-  shell.raycast = () => {};
-  mesh.add(shell);
+/** Nessun contorno: lo stile ora è realistico. */
+export function addOutline(mesh: THREE.Mesh, _thickness = 0.04) {
   return mesh;
 }
 
