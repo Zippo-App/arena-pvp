@@ -5,15 +5,18 @@ import { PALETTE, type Arena } from './arena';
 
 /** Messaggio di abilità: lo ricevono tutti per vedere gli effetti; il danno lo applica solo chi la lancia. */
 export interface AbilityMsg {
-  k: 'wall' | 'slam' | 'rockfall' | 'wings' | 'nova';
+  k: 'wall' | 'slam' | 'rockfall' | 'wings' | 'nova' | 'stoneskin' | 'flame' | 'gust' | 'blink' | 'tornado' | 'heal' | 'wave' | 'puddle' | 'tsunami';
   p: [number, number, number];
+  /** direzione orizzontale (yaw) */
   y?: number;
+  /** secondo punto (arrivo del teletrasporto) */
+  t?: [number, number, number];
 }
 
 /** qualcosa che può subire danni da un'area (giocatore remoto o manichino) */
 export interface AoeTarget {
   pos: THREE.Vector3;
-  apply: (dmg: number, kb: [number, number, number]) => void;
+  apply: (dmg: number, kb: [number, number, number], slow?: number) => void;
 }
 
 export const ABILITY = {
@@ -21,7 +24,18 @@ export const ABILITY = {
   slam: { radius: 6, damage: 45, push: 9, lift: 8 },
   rockfall: { radius: 7, damage: 130, delay: 1.1, range: 45 },
   nova: { radius: 9, damage: 140, delay: 1.1, rise: 2.5 },
+  stoneskin: { duration: 4, reduction: 0.6 },
+  flame: { range: 7, angle: 0.55, damage: 45 },
+  gust: { range: 10, angle: 0.6, damage: 15, push: 17, lift: 6 },
+  blink: { dist: 9 },
+  tornado: { radius: 5, duration: 4, tick: 0.4, damage: 11, lift: 7 },
+  heal: { amount: 80 },
+  wave: { length: 14, width: 4.5, damage: 45, push: 13, time: 0.6 },
+  puddle: { radius: 4, duration: 4, tick: 0.5, damage: 6, slow: 1 },
+  tsunami: { length: 26, width: 14, damage: 110, push: 18, time: 1.1, slow: 2.5 },
 };
+
+const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
 
 export class Abilities {
   constructor(
@@ -48,6 +62,45 @@ export class Abilities {
     }
   }
 
+  /** danno a cono davanti a sé (orizzontale) */
+  cone(origin: THREE.Vector3, yaw: number, range: number, angle: number, dmg: number, push: number, lift: number) {
+    const f = fwdOf(yaw);
+    for (const t of this.targets()) {
+      const d = t.pos.clone().sub(origin);
+      if (Math.abs(d.y) > 3) continue;
+      d.y = 0;
+      const len = d.length();
+      if (len > range || len < 0.01) continue;
+      if (d.normalize().dot(f) < Math.cos(angle)) continue;
+      t.apply(dmg, [+(f.x * push).toFixed(2), lift, +(f.z * push).toFixed(2)]);
+      this.onDealt(t.pos.clone().setY(t.pos.y + 1), dmg);
+    }
+  }
+
+  /** danno in un rettangolo davanti a sé (onde) */
+  rect(origin: THREE.Vector3, yaw: number, length: number, width: number, dmg: number, push: number, slow?: number) {
+    const f = fwdOf(yaw);
+    const side = new THREE.Vector3(-f.z, 0, f.x);
+    for (const t of this.targets()) {
+      const d = t.pos.clone().sub(origin);
+      if (Math.abs(d.y) > 3) continue;
+      const along = d.dot(f), across = Math.abs(d.dot(side));
+      if (along < 0 || along > length || across > width / 2) continue;
+      t.apply(dmg, [+(f.x * push).toFixed(2), 5, +(f.z * push).toFixed(2)], slow);
+      this.onDealt(t.pos.clone().setY(t.pos.y + 1), dmg);
+    }
+  }
+
+  /** effetto che dura nel tempo: ogni "tick" secondi chiama fn (solo per chi l'ha lanciato) */
+  private ticking(duration: number, tick: number, owned: boolean, fn: () => void) {
+    if (!owned) return;
+    let next = 0;
+    this.tw.add(duration, (k) => {
+      const el = k * duration;
+      while (el >= next && next < duration) { fn(); next += tick; }
+    });
+  }
+
   /** riproduce un'abilità; owned = lanciata da noi (allora applica i danni) */
   play(m: AbilityMsg, owned: boolean) {
     const p = new THREE.Vector3(...m.p);
@@ -69,6 +122,41 @@ export class Abilities {
         return;
       }
       case 'nova': return this.nova(p, owned);
+      case 'stoneskin': {
+        shockwave(this.scene, this.tw, p, 2.2, 0x7be05a, 0.35);
+        this.fx.impact(p.clone().setY(p.y + 1), PALETTE.stoneDark, 22);
+        return;
+      }
+      case 'flame': return this.flame(p, m.y ?? 0, owned);
+      case 'gust': return this.gust(p, m.y ?? 0, owned);
+      case 'blink': {
+        const to = new THREE.Vector3(...(m.t ?? m.p));
+        for (const q of [p, to]) {
+          this.fx.impact(q.clone().setY(q.y + 1), 0x8ee8ff, 16);
+          shockwave(this.scene, this.tw, q, 1.8, 0xc8f4ff, 0.3);
+        }
+        return;
+      }
+      case 'tornado': return this.tornado(p, owned);
+      case 'heal': {
+        this.fx.impact(p.clone().setY(p.y + 1), 0x4fc3ff, 20);
+        this.fx.impact(p.clone().setY(p.y + 1.5), 0x9cff9c, 12);
+        shockwave(this.scene, this.tw, p, 2, 0x4fc3ff, 0.4);
+        return;
+      }
+      case 'wave': {
+        const A = ABILITY.wave;
+        this.waveFx(p, m.y ?? 0, A.length, A.width, A.time, 1.4);
+        if (owned) this.rect(p, m.y ?? 0, A.length, A.width, A.damage, A.push);
+        return;
+      }
+      case 'tsunami': {
+        const A = ABILITY.tsunami;
+        this.waveFx(p, m.y ?? 0, A.length, A.width, A.time, 4);
+        if (owned) this.tw.add(0.35, () => {}, () => this.rect(p, m.y ?? 0, A.length, A.width, A.damage, A.push, A.slow));
+        return;
+      }
+      case 'puddle': return this.puddle(p, owned);
     }
   }
 
@@ -133,5 +221,95 @@ export class Abilities {
       shockwave(this.scene, this.tw, p, A.radius + 2, 0xffd26a, 0.5);
       if (owned) this.aoe(c, A.radius + 1, A.damage, 10, 9);
     });
+  }
+
+  private flame(p: THREE.Vector3, yaw: number, owned: boolean) {
+    const A = ABILITY.flame;
+    const f = fwdOf(yaw);
+    const o = p.clone().setY(p.y + 1.2);
+    for (let i = 0; i < 4; i++) {
+      this.tw.add(0.06 * i + 0.001, () => {}, () => {
+        for (let j = 1; j <= 4; j++) {
+          const side = new THREE.Vector3(-f.z, 0, f.x).multiplyScalar((Math.random() - 0.5) * j * 1.2);
+          this.fx.impact(o.clone().addScaledVector(f, j * A.range / 4).add(side), j < 3 ? 0xffd26a : 0xff5a2a, 4);
+        }
+      });
+    }
+    if (owned) this.cone(p, yaw, A.range, A.angle, A.damage, 4, 2);
+  }
+
+  private gust(p: THREE.Vector3, yaw: number, owned: boolean) {
+    const A = ABILITY.gust;
+    const f = fwdOf(yaw);
+    const arc = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.1, 24, 1, -A.angle, A.angle * 2), new THREE.MeshBasicMaterial({ color: 0xc8f4ff, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    arc.rotation.set(-Math.PI / 2, 0, yaw + Math.PI / 2);
+    arc.position.copy(p).setY(p.y + 1);
+    this.scene.add(arc);
+    this.tw.add(0.35, (k) => {
+      arc.scale.setScalar(1 + k * A.range);
+      (arc.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - k);
+    }, () => this.scene.remove(arc));
+    this.fx.impact(p.clone().setY(p.y + 1).addScaledVector(f, 2), 0xffffff, 12);
+    if (owned) this.cone(p, yaw, A.range, A.angle, A.damage, A.push, A.lift);
+  }
+
+  private tornado(p: THREE.Vector3, owned: boolean) {
+    const A = ABILITY.tornado;
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+    for (let i = 0; i < 3; i++) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(A.radius * (0.6 + i * 0.2), 0.6 + i * 0.3, 9 - i, 16, 1, true), mat);
+      c.position.y = (9 - i) / 2;
+      g.add(c);
+    }
+    g.position.copy(p);
+    this.scene.add(g);
+    warning(this.scene, this.tw, p, A.radius, 0x8ee8ff, 0.4);
+    this.tw.add(A.duration, (k) => {
+      g.rotation.y += 0.25;
+      g.children.forEach((c, i) => (c.rotation.y = -k * 20 * (i + 1)));
+      const sc = k < 0.1 ? k * 10 : k > 0.9 ? (1 - k) * 10 : 1;
+      g.scale.set(sc, 1, sc);
+      if (Math.random() < 0.3) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 6, (Math.random() - 0.5) * 6)), 0xffffff, 2);
+    }, () => this.scene.remove(g));
+    this.ticking(A.duration, A.tick, owned, () => this.aoe(p.clone().setY(p.y + 1), A.radius, A.damage, -3, A.lift));
+  }
+
+  private puddle(p: THREE.Vector3, owned: boolean) {
+    const A = ABILITY.puddle;
+    const m = new THREE.Mesh(new THREE.CircleGeometry(A.radius, 40), new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.55, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.copy(p).setY(p.y + 0.05);
+    this.scene.add(m);
+    this.tw.add(A.duration, (k) => {
+      m.scale.setScalar(Math.min(1, k * 8));
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.55 * (k > 0.85 ? (1 - k) / 0.15 : 1);
+      if (Math.random() < 0.15) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0.2, (Math.random() - 0.5) * 5)), 0x9fe2ff, 2);
+    }, () => this.scene.remove(m));
+    this.ticking(A.duration, A.tick, owned, () => {
+      for (const t of this.targets()) {
+        const d = t.pos.clone().sub(p);
+        if (Math.hypot(d.x, d.z) > A.radius || Math.abs(d.y) > 1.5) continue;
+        t.apply(A.damage, [0, 0, 0], A.slow);
+        this.onDealt(t.pos.clone().setY(t.pos.y + 1), A.damage);
+      }
+    });
+  }
+
+  /** muro d'acqua che avanza */
+  private waveFx(p: THREE.Vector3, yaw: number, length: number, width: number, time: number, height: number) {
+    const f = fwdOf(yaw);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(height, height, width, 20, 1, false, 0, Math.PI), new THREE.MeshToonMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.75 }));
+    m.rotation.set(0, yaw, Math.PI / 2);
+    const foam = new THREE.Mesh(new THREE.BoxGeometry(width, 0.25, 0.6), new THREE.MeshBasicMaterial({ color: 0xeaf8ff }));
+    m.add(foam);
+    foam.rotation.z = -Math.PI / 2;
+    foam.position.x = -height;
+    this.scene.add(m);
+    this.tw.add(time, (k) => {
+      m.position.copy(p).addScaledVector(f, 1 + k * length).setY(p.y);
+      (m.material as THREE.MeshToonMaterial).opacity = 0.75 * (k > 0.8 ? (1 - k) / 0.2 : 1);
+      if (Math.random() < 0.5) this.fx.impact(m.position.clone().setY(p.y + height), 0xeaf8ff, 3);
+    }, () => this.scene.remove(m));
   }
 }

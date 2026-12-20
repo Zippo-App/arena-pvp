@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { part } from './toon';
 
-export type HeroKind = 'earth' | 'fire';
+export type HeroKind = 'earth' | 'fire' | 'air' | 'water';
 
 export interface HeroLook {
   kind: HeroKind;
@@ -25,6 +25,7 @@ export class HeroModel {
   private armR: THREE.Object3D;
   private torso: THREE.Object3D;
   private flames: THREE.Mesh[] = [];
+  private spinners: THREE.Object3D[] = [];
   /** punto da cui partono i colpi */
   muzzle = new THREE.Object3D();
   private t = 0;
@@ -85,6 +86,43 @@ export class HeroModel {
         c.rotation.z = x * 1.5;
         torso.add(c);
       }
+    } else if (look.kind === 'air') {
+      // capelli lunghi spazzati dal vento, mantello leggero, anelli d'aria che girano
+      const cap = part(new THREE.SphereGeometry(0.29, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.1), look.hair, 0.02);
+      cap.position.y = 1.02;
+      cap.rotation.x = -0.3;
+      const tail = part(new THREE.ConeGeometry(0.16, 0.7, 8), look.hair, 0.02);
+      tail.position.set(0, 0.95, -0.4);
+      tail.rotation.x = -1.9;
+      const cape = part(new THREE.BoxGeometry(0.62, 0.9, 0.05), look.accent, 0.02);
+      cape.position.set(0, 0.35, -0.34);
+      cape.rotation.x = 0.25;
+      torso.add(cap, tail, cape);
+      const ringMat = new THREE.MeshBasicMaterial({ color: look.glow, transparent: true, opacity: 0.7 });
+      for (const [y, r] of [[0.1, 0.55], [0.55, 0.62]]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.025, 6, 32, Math.PI * 1.3), ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = y;
+        torso.add(ring);
+        this.spinners.push(ring);
+      }
+    } else if (look.kind === 'water') {
+      // cappuccio, spallacci a conchiglia, sfera d'acqua che orbita
+      const hood = part(new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.7), look.hair, 0.02);
+      hood.position.set(0, 1.0, -0.04);
+      hood.rotation.x = -0.45;
+      const sash = part(new THREE.BoxGeometry(0.12, 0.8, 0.06), look.accent, 0.02);
+      sash.position.set(0, 0.4, 0.36);
+      sash.rotation.z = 0.6;
+      torso.add(hood, sash);
+      const orbit = new THREE.Group();
+      orbit.position.y = 0.6;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), new THREE.MeshBasicMaterial({ color: look.glow, transparent: true, opacity: 0.85 }));
+      orb.position.x = 0.75;
+      orbit.add(orb);
+      orbit.userData.axis = 'y';
+      torso.add(orbit);
+      this.spinners.push(orbit);
     } else {
       // capelli di fiamma e sciarpa
       const cap = part(new THREE.SphereGeometry(0.29, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.1), look.hair, 0.02);
@@ -118,8 +156,11 @@ export class HeroModel {
       arm.position.y = -0.3;
       const pad = earth
         ? part(new THREE.DodecahedronGeometry(0.26), 0x7d7268, 0.03)
-        : part(new THREE.SphereGeometry(0.15, 10, 8), look.accent, 0.02);
-      if (!earth) pad.scale.set(1, 0.7, 1);
+        : look.kind === 'water'
+          ? part(new THREE.ConeGeometry(0.2, 0.3, 7), look.accent, 0.02)
+          : part(new THREE.SphereGeometry(0.15, 10, 8), look.accent, 0.02);
+      if (look.kind === 'water') pad.rotation.z = x > 0 ? -1.2 : 1.2;
+      else if (!earth) pad.scale.set(1, 0.7, 1);
       const fist = part(new THREE.SphereGeometry(earth ? 0.2 : 0.12, 10, 8), earth ? 0x8e8a86 : look.skin, 0.02);
       fist.position.y = -0.62;
       const band = new THREE.Mesh(new THREE.TorusGeometry(earth ? 0.17 : 0.12, 0.03, 6, 14), glowMat);
@@ -155,6 +196,10 @@ export class HeroModel {
     // braccio destro: alzato verso il mirino mentre si spara
     this.armR.rotation.x = THREE.MathUtils.lerp(swing * 0.6, -Math.PI / 2 - pitch, aiming);
     const now = performance.now() / 1000;
+    this.spinners.forEach((o, i) => {
+      if (o.userData.axis === 'y') o.rotation.y = now * 2.2;
+      else o.rotation.z = now * (i % 2 ? -2.5 : 2);
+    });
     this.flames.forEach((f, i) => {
       f.scale.y = 1 + Math.sin(now * 14 + i * 1.7) * 0.18;
       f.position.y = f.userData.base + Math.sin(now * 10 + i) * 0.02;

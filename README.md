@@ -13,6 +13,7 @@ Gioco web 3D di combattimento PVP in terza persona, da giocare tra amici diretta
 | Clic sinistro | Attacco base |
 | Clic destro | Abilità 1 |
 | E | Abilità 2 |
+| F | Abilità 3 |
 | Q | Ultimate (si carica facendo danni) |
 | Spazio | Salto |
 | Shift | Schivata |
@@ -40,18 +41,23 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 - Sostituire i modelli fatti di forme semplici con modelli 3D veri (da un artista o da strumenti AI image-to-3D), con animazioni
 - Suoni ed effetti sonori
 - Squadre 3 contro 3 e altre mappe
-- Altri eroi elementali (Acqua, Aria…)
 
 ## Eroi
 
-| | Macigno · Terra | Vampa · Fuoco |
-|---|---|---|
-| Ruolo | Difensore, 260 vita, lento | Attaccante, 180 vita, veloce |
-| Attacco base | Scaglia di pietra: lenta, 38 danni | Raffica di fiammelle: rapida, 13 danni |
-| Clic destro | **Scossa**: onda d'urto attorno a sé che spinge in aria i nemici | **Ali di fiamma**: balzo in alto e planata |
-| E | **Muro di roccia**: muro davanti a sé per 6 secondi, ferma colpi e giocatori | **Palla di fuoco**: esplode all'impatto, danno ad area |
-| Q (ultimate) | **Frana**: un macigno cade dove miri dopo un avviso a terra | **Supernova**: si alza in aria ed esplode attorno a sé |
-| Shift | Schivata corta | Schivata lunga |
+Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe, con il pulsante **Prova** per vedere ogni abilità in azione sui manichini.
+
+| | Macigno · Terra | Vampa · Fuoco | Brezza · Aria | Marea · Acqua |
+|---|---|---|---|---|
+| Ruolo | Difensore, 260 vita | Attaccante, 180 vita | Mobilità, 170 vita, doppio salto | Controllo, 220 vita |
+| Clic sinistro | Scaglia di pietra | Raffica di fiammelle | Lama di vento | Sfera d'acqua |
+| Clic destro | Scossa | Ali di fiamma | Raffica (respinge) | Sorgente (cura) |
+| E | Muro di roccia | Palla di fuoco | Ventaglio (5 lame) | Onda |
+| F | Pelle di pietra (-60% danni) | Fiammata (cono) | Passo del vento (teletrasporto) | Pozza (rallenta) |
+| Q | Frana | Supernova | Uragano | Tsunami |
+
+## Scontri
+
+Online vince chi arriva per primo a **15 uccisioni**. L'eroe resta bloccato per tutto lo scontro: alla fine compare la classifica e si sceglie l'eroe per lo scontro successivo, che parte dopo 12 secondi.
 
 I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cambiando i numeri.
 

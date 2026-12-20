@@ -13,12 +13,16 @@ export interface PlayerState {
   a: number; // 1 se sta sparando
   g: number; // 1 se è a terra
   dead: number; // 1 se è morto
+  m: number; // numero dello scontro
+  ar: number; // 1 se ha la pelle di pietra attiva
   k: number; // uccisioni
   d: number; // morti
 }
 
-export interface ShotMsg { o: [number, number, number]; t: [number, number, number]; h: number; k: 0 | 1 }
-export interface HitMsg { dmg: number; kb?: [number, number, number] }
+/** k: 'base' (attacco base dell'eroe h) oppure il nome di un colpo speciale */
+export interface ShotMsg { o: [number, number, number]; t: [number, number, number]; h: number; k: string }
+export interface HitMsg { dmg: number; kb?: [number, number, number]; slow?: number }
+export interface EndMsg { m: number; winner: string }
 export interface KillMsg { victim: string; killer: string }
 
 export const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -116,6 +120,7 @@ export class Net {
   onHit: (from: string, h: HitMsg) => void = () => {};
   onKill: (k: KillMsg) => void = () => {};
   onAbility: (id: string, a: AbilityMsg) => void = () => {};
+  onEnd: (e: EndMsg) => void = () => {};
   onLeave: (id: string) => void = () => {};
   onJoin: (id: string) => void = () => {};
 
@@ -126,6 +131,7 @@ export class Net {
     this.t.on('hit', (h, id) => this.onHit(id, h));
     this.t.on('kill', (k) => this.onKill(k));
     this.t.on('ab', (a, id) => this.onAbility(id, a));
+    this.t.on('end', (e) => this.onEnd(e));
     this.t.onJoin((id) => this.onJoin(id));
     this.t.onLeave((id) => this.onLeave(id));
     this.t.selfId.then((id) => (this.selfId = id));
@@ -138,6 +144,7 @@ export class Net {
   sendHit(target: string, h: HitMsg) { this.t.send('hit', h, target); }
   sendKill(k: KillMsg) { this.t.send('kill', k); }
   sendAbility(a: AbilityMsg) { this.t.send('ab', a); }
+  sendEnd(e: EndMsg) { this.t.send('end', e); }
 
   leave() { this.t.leave(); }
 }

@@ -21,6 +21,12 @@ export class Player {
   /** ricariche delle abilità in secondi */
   cdE = 0;
   cdR = 0;
+  cdF = 0;
+  /** secondi di pelle di pietra (danni ridotti) */
+  armorT = 0;
+  /** secondi di rallentamento */
+  slowT = 0;
+  private jumps = 0;
   /** carica dell'ultimate, da 0 a 1 */
   ult = 0;
   /** hitbox usata dai colpi (estetici) degli altri giocatori */
@@ -37,8 +43,10 @@ export class Player {
   get maxHp() { return this.hero.hp; }
 
   /** applica danno e spinta; restituisce true se il colpo ha ucciso */
-  takeDamage(n: number, kb?: [number, number, number]) {
+  takeDamage(n: number, kb?: [number, number, number], slow?: number) {
     if (this.dead || this.protection > 0) return false;
+    if (this.armorT > 0) n = Math.round(n * 0.4);
+    if (slow) this.slowT = Math.max(this.slowT, slow);
     this.hp = Math.max(0, this.hp - n);
     if (kb) {
       this.body.vel.x += kb[0];
@@ -58,8 +66,24 @@ export class Player {
     this.protection = 1.5;
     this.dodgeCd = 0;
     this.floatT = 0;
+    this.armorT = 0;
+    this.slowT = 0;
     this.model.root.visible = true;
     this.model.root.rotation.y = yaw + Math.PI;
+  }
+
+  /** schivata nella direzione indicata (se pronta) */
+  dodge(dir: THREE.Vector3) {
+    if (this.dodgeCd > 0 || this.dead) return false;
+    this.dodgeT = this.hero.dodge.time;
+    this.dodgeCd = this.hero.dodge.cd;
+    this.dodgeDir.copy(dir).setY(0).normalize();
+    return true;
+  }
+
+  heal(n: number) {
+    if (this.dead) return;
+    this.hp = Math.min(this.maxHp, this.hp + n);
   }
 
   update(dt: number, input: Input, yaw: number, pitch: number, colliders: THREE.Box3[]) {
@@ -68,6 +92,9 @@ export class Player {
     this.protection = Math.max(0, this.protection - dt);
     this.cdE = Math.max(0, this.cdE - dt);
     this.cdR = Math.max(0, this.cdR - dt);
+    this.cdF = Math.max(0, this.cdF - dt);
+    this.armorT = Math.max(0, this.armorT - dt);
+    this.slowT = Math.max(0, this.slowT - dt);
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.floatT = Math.max(0, this.floatT - dt);
     if (this.dead) return;
@@ -84,11 +111,7 @@ export class Player {
     }
     if (wish.lengthSq() > 0) wish.normalize();
 
-    if ((input.hit('ShiftLeft') || input.hit('ShiftRight')) && this.dodgeCd === 0) {
-      this.dodgeT = h.dodge.time;
-      this.dodgeCd = h.dodge.cd;
-      this.dodgeDir.copy(wish.lengthSq() > 0 ? wish : fwd);
-    }
+    if (input.locked && (input.hit('ShiftLeft') || input.hit('ShiftRight'))) this.dodge(wish.lengthSq() > 0 ? wish : fwd);
 
     if (this.dodgeT > 0) {
       this.dodgeT -= dt;
@@ -96,12 +119,16 @@ export class Player {
       b.vel.z = this.dodgeDir.z * h.dodge.speed;
       b.vel.y = Math.max(b.vel.y, 0);
     } else {
-      const target = wish.multiplyScalar(h.speed);
+      const target = wish.multiplyScalar(h.speed * (this.slowT > 0 ? 0.55 : 1));
       const k = b.grounded ? 1 : this.floatT > 0 ? 0.8 : 0.35;
       const a = 1 - Math.exp(-14 * k * dt);
       b.vel.x += (target.x - b.vel.x) * a;
       b.vel.z += (target.z - b.vel.z) * a;
-      if (b.grounded && input.hit('Space')) b.vel.y = h.jump;
+      if (b.grounded) this.jumps = 0;
+      if (input.locked && input.hit('Space') && (b.grounded || (h.doubleJump && this.jumps < 2))) {
+        b.vel.y = h.jump;
+        this.jumps = b.grounded ? 1 : 2;
+      }
       const g = this.floatT > 0 && b.vel.y < 0 ? GRAVITY * 0.15 : GRAVITY;
       b.vel.y -= g * dt;
     }
