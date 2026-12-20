@@ -5,18 +5,21 @@ import { PALETTE, type Arena } from './arena';
 
 /** Messaggio di abilità: lo ricevono tutti per vedere gli effetti; il danno lo applica solo chi la lancia. */
 export interface AbilityMsg {
-  k: 'wall' | 'slam' | 'rockfall' | 'wings' | 'nova' | 'stoneskin' | 'flame' | 'gust' | 'blink' | 'tornado' | 'heal' | 'wave' | 'puddle' | 'tsunami';
+  k: 'wall' | 'slam' | 'rockfall' | 'wings' | 'nova' | 'stoneskin' | 'flame' | 'gust' | 'blink' | 'tornado' | 'heal' | 'wave' | 'puddle' | 'tsunami'
+    | 'chain' | 'zap' | 'static' | 'storm' | 'veil' | 'backstab' | 'recall' | 'night';
   p: [number, number, number];
   /** direzione orizzontale (yaw) */
   y?: number;
   /** secondo punto (arrivo del teletrasporto) */
   t?: [number, number, number];
+  /** punti colpiti (catena di fulmini, tempesta) */
+  pts?: [number, number, number][];
 }
 
 /** qualcosa che può subire danni da un'area (giocatore remoto o manichino) */
 export interface AoeTarget {
   pos: THREE.Vector3;
-  apply: (dmg: number, kb: [number, number, number], slow?: number) => void;
+  apply: (dmg: number, kb: [number, number, number], slow?: number, blind?: number) => void;
 }
 
 export const ABILITY = {
@@ -33,11 +36,21 @@ export const ABILITY = {
   wave: { length: 14, width: 4.5, damage: 45, push: 13, time: 0.6 },
   puddle: { radius: 4, duration: 4, tick: 0.5, damage: 6, slow: 1 },
   tsunami: { length: 26, width: 14, damage: 110, push: 18, time: 1.1, slow: 2.5 },
+  chain: { range: 16, angle: 0.5, jump: 7, damage: 38, hops: 3 },
+  zap: { dist: 12, width: 2.6, damage: 32 },
+  static: { radius: 4, duration: 3, tick: 0.5, damage: 9, slow: 1 },
+  storm: { count: 6, spread: 6, radius: 3, damage: 70, interval: 0.35, warn: 0.6 },
+  veil: { duration: 3 },
+  backstab: { range: 11, angle: 0.6, damage: 60 },
+  recall: { seconds: 3, heal: 30 },
+  night: { radius: 9, duration: 4, tick: 0.5, damage: 12, blind: 1.2 },
 };
 
 const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
 
 export class Abilities {
+  private walls: { box: THREE.Box3; mesh: THREE.Object3D }[] = [];
+
   constructor(
     private scene: THREE.Scene,
     private fx: Effects,
@@ -157,6 +170,54 @@ export class Abilities {
         return;
       }
       case 'puddle': return this.puddle(p, owned);
+      case 'static': return this.puddle(p, owned, 0xfff06a, ABILITY.static);
+      case 'chain': {
+        let from = p.clone().setY(p.y + 1.3);
+        for (const q of m.pts ?? []) {
+          const to = new THREE.Vector3(...q);
+          this.bolt(from, to, 0xfff06a);
+          this.fx.impact(to, 0xfff06a, 10);
+          from = to;
+        }
+        return;
+      }
+      case 'zap': {
+        const to = new THREE.Vector3(...(m.t ?? m.p));
+        this.bolt(p.clone().setY(p.y + 1), to.clone().setY(to.y + 1), 0xfff06a);
+        this.bolt(p.clone().setY(p.y + 0.5), to.clone().setY(to.y + 1.4), 0xffffff);
+        this.fx.impact(to.clone().setY(to.y + 1), 0xfff06a, 14);
+        if (owned) {
+          const d = to.clone().sub(p);
+          this.rect(p, Math.atan2(-d.x, -d.z), d.length() + 1, ABILITY.zap.width, ABILITY.zap.damage, 3);
+        }
+        return;
+      }
+      case 'storm': {
+        const A = ABILITY.storm;
+        (m.pts ?? []).forEach((q, i) => {
+          const at = new THREE.Vector3(...q);
+          this.tw.add(i * A.interval + 0.001, () => {}, () => {
+            warning(this.scene, this.tw, at, A.radius, 0xfff06a, A.warn);
+            this.tw.add(A.warn, () => {}, () => {
+              this.bolt(at.clone().setY(at.y + 30), at, 0xffffff, 0.3);
+              this.bolt(at.clone().setY(at.y + 30), at, 0xfff06a, 0.3);
+              explosion(this.scene, this.tw, this.fx, at.clone().setY(at.y + 0.5), A.radius, 0xfff06a);
+              if (owned) this.aoe(at, A.radius, A.damage, 3, 6);
+            });
+          });
+        });
+        return;
+      }
+      case 'veil': case 'recall': case 'backstab': {
+        const to = new THREE.Vector3(...(m.t ?? m.p));
+        for (const q of m.k === 'veil' ? [p] : [p, to]) {
+          this.fx.impact(q.clone().setY(q.y + 1), 0xb57aff, 16);
+          this.fx.impact(q.clone().setY(q.y + 1), 0x1a1424, 12);
+          shockwave(this.scene, this.tw, q, 1.8, 0xb57aff, 0.3);
+        }
+        return;
+      }
+      case 'night': return this.night(p, owned);
     }
   }
 
@@ -173,12 +234,15 @@ export class Abilities {
     const box = new THREE.Box3(new THREE.Vector3(p.x - w / 2, p.y, p.z - d / 2), new THREE.Vector3(p.x + w / 2, p.y + A.h, p.z + d / 2));
     this.arena.colliders.push(box);
     this.arena.solids.push(mesh);
+    const entry = { box, mesh };
+    this.walls.push(entry);
     this.fx.impact(p, PALETTE.stoneDark, 16);
     shockwave(this.scene, this.tw, p, 3, PALETTE.sand, 0.3);
     this.tw.add(0.25, (k) => (mesh.position.y = p.y - A.h / 2 + A.h * k));
     this.tw.add(A.duration, () => {}, () => {
-      this.arena.colliders.splice(this.arena.colliders.indexOf(box), 1);
-      this.arena.solids.splice(this.arena.solids.indexOf(mesh), 1);
+      if (!this.walls.includes(entry)) return;
+      this.removeWall(entry);
+      this.scene.add(mesh);
       this.fx.impact(mesh.position, PALETTE.stoneDark, 20);
       this.tw.add(0.3, (k) => (mesh.position.y = p.y + A.h / 2 - A.h * k), () => this.scene.remove(mesh));
     });
@@ -275,16 +339,15 @@ export class Abilities {
     this.ticking(A.duration, A.tick, owned, () => this.aoe(p.clone().setY(p.y + 1), A.radius, A.damage, -3, A.lift));
   }
 
-  private puddle(p: THREE.Vector3, owned: boolean) {
-    const A = ABILITY.puddle;
-    const m = new THREE.Mesh(new THREE.CircleGeometry(A.radius, 40), new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.55, depthWrite: false }));
+  private puddle(p: THREE.Vector3, owned: boolean, color = 0x4fc3ff, A: { radius: number; duration: number; tick: number; damage: number; slow: number } = ABILITY.puddle) {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(A.radius, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
     m.position.copy(p).setY(p.y + 0.05);
     this.scene.add(m);
     this.tw.add(A.duration, (k) => {
       m.scale.setScalar(Math.min(1, k * 8));
       (m.material as THREE.MeshBasicMaterial).opacity = 0.55 * (k > 0.85 ? (1 - k) / 0.15 : 1);
-      if (Math.random() < 0.15) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0.2, (Math.random() - 0.5) * 5)), 0x9fe2ff, 2);
+      if (Math.random() < 0.15) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0.2, (Math.random() - 0.5) * 5)), color === 0x4fc3ff ? 0x9fe2ff : 0xffffff, 2);
     }, () => this.scene.remove(m));
     this.ticking(A.duration, A.tick, owned, () => {
       for (const t of this.targets()) {
@@ -311,5 +374,54 @@ export class Abilities {
       (m.material as THREE.MeshToonMaterial).opacity = 0.75 * (k > 0.8 ? (1 - k) / 0.2 : 1);
       if (Math.random() < 0.5) this.fx.impact(m.position.clone().setY(p.y + height), 0xeaf8ff, 3);
     }, () => this.scene.remove(m));
+  }
+
+  private removeWall(w: { box: THREE.Box3; mesh: THREE.Object3D }) {
+    this.walls.splice(this.walls.indexOf(w), 1);
+    this.arena.colliders.splice(this.arena.colliders.indexOf(w.box), 1);
+    this.arena.solids.splice(this.arena.solids.indexOf(w.mesh), 1);
+    this.scene.remove(w.mesh);
+  }
+
+  /** toglie subito tutti i muri (anteprima dei personaggi) */
+  clearWalls() {
+    for (const w of [...this.walls]) this.removeWall(w);
+  }
+
+  /** fulmine a zig-zag tra due punti */
+  bolt(a: THREE.Vector3, b: THREE.Vector3, color: number, dur = 0.2) {
+    const pts: THREE.Vector3[] = [];
+    const n = Math.max(4, Math.round(a.distanceTo(b) / 1.2));
+    for (let i = 0; i <= n; i++) {
+      const q = a.clone().lerp(b, i / n);
+      if (i > 0 && i < n) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7));
+      pts.push(q);
+    }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true }));
+    this.scene.add(line);
+    this.tw.add(dur, (k) => ((line.material as THREE.LineBasicMaterial).opacity = 1 - k), () => {
+      this.scene.remove(line);
+      line.geometry.dispose();
+    });
+  }
+
+  /** cupola di buio: acceca e ferisce chi sta dentro */
+  private night(p: THREE.Vector3, owned: boolean) {
+    const A = ABILITY.night;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(A.radius, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a1024, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+    dome.position.copy(p);
+    this.scene.add(dome);
+    this.tw.add(A.duration, (k) => {
+      dome.scale.setScalar(k < 0.08 ? k / 0.08 : 1);
+      (dome.material as THREE.MeshBasicMaterial).opacity = 0.7 * (k > 0.85 ? (1 - k) / 0.15 : 1);
+      if (Math.random() < 0.3) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 12, Math.random() * 5, (Math.random() - 0.5) * 12)), 0xb57aff, 2);
+    }, () => this.scene.remove(dome));
+    this.ticking(A.duration, A.tick, owned, () => {
+      for (const t of this.targets()) {
+        if (t.pos.distanceTo(p) > A.radius) continue;
+        t.apply(A.damage, [0, 0, 0], undefined, A.blind);
+        this.onDealt(t.pos.clone().setY(t.pos.y + 1), A.damage);
+      }
+    });
   }
 }

@@ -27,6 +27,10 @@ export class Player {
   /** secondi di rallentamento */
   slowT = 0;
   private jumps = 0;
+  /** secondi di invisibilità (velo d'ombra) */
+  veilT = 0;
+  /** posizioni recenti, per il "Ritorno" di Eclissi */
+  history: { t: number; p: THREE.Vector3 }[] = [];
   /** carica dell'ultimate, da 0 a 1 */
   ult = 0;
   /** hitbox usata dai colpi (estetici) degli altri giocatori */
@@ -68,6 +72,8 @@ export class Player {
     this.floatT = 0;
     this.armorT = 0;
     this.slowT = 0;
+    this.veilT = 0;
+    this.history = [];
     this.model.root.visible = true;
     this.model.root.rotation.y = yaw + Math.PI;
   }
@@ -95,6 +101,13 @@ export class Player {
     this.cdF = Math.max(0, this.cdF - dt);
     this.armorT = Math.max(0, this.armorT - dt);
     this.slowT = Math.max(0, this.slowT - dt);
+    this.veilT = Math.max(0, this.veilT - dt);
+    this.model.setGhost(this.veilT > 0);
+    const now = performance.now();
+    if (!this.dead && (this.history.length === 0 || now - this.history[this.history.length - 1].t > 100)) {
+      this.history.push({ t: now, p: this.body.pos.clone() });
+      while (this.history.length > 0 && now - this.history[0].t > 3100) this.history.shift();
+    }
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.floatT = Math.max(0, this.floatT - dt);
     if (this.dead) return;

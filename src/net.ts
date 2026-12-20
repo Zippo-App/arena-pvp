@@ -15,13 +15,14 @@ export interface PlayerState {
   dead: number; // 1 se è morto
   m: number; // numero dello scontro
   ar: number; // 1 se ha la pelle di pietra attiva
+  iv: number; // 1 se è invisibile (velo d'ombra)
   k: number; // uccisioni
   d: number; // morti
 }
 
 /** k: 'base' (attacco base dell'eroe h) oppure il nome di un colpo speciale */
 export interface ShotMsg { o: [number, number, number]; t: [number, number, number]; h: number; k: string }
-export interface HitMsg { dmg: number; kb?: [number, number, number]; slow?: number }
+export interface HitMsg { dmg: number; kb?: [number, number, number]; slow?: number; blind?: number }
 export interface EndMsg { m: number; winner: string }
 export interface KillMsg { victim: string; killer: string }
 

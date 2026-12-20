@@ -95,6 +95,7 @@ const showPanel = (id: string | null) => {
   for (const p of panels) p.classList.toggle('hidden', p.id !== id);
   overlay.classList.toggle('hidden', id === null);
   overlay.classList.toggle('gallery', id === 'gallery');
+  document.body.classList.toggle('in-gallery', id === 'gallery');
 };
 const nameInput = $<HTMLInputElement>('name');
 const codeInput = $<HTMLInputElement>('code');
@@ -135,11 +136,11 @@ heroCards('hero-next');
 function setupHeroHud() {
   const h = player.hero;
   hud.buildSlots(`${h.name} · ${h.role}`, [
-    ['DESTRO', h.abilities.rmb.name, false],
-    ['E', h.abilities.e.name, false],
-    ['F', h.abilities.f.name, false],
-    ['SHIFT', 'Schivata', false],
-    ['Q', h.abilities.q.name, true],
+    ['DESTRO', h.abilities.rmb.name, h.abilities.rmb.icon, false],
+    ['E', h.abilities.e.name, h.abilities.e.icon, false],
+    ['F', h.abilities.f.name, h.abilities.f.icon, false],
+    ['SHIFT', 'Schivata', '👟', false],
+    ['Q', h.abilities.q.name, h.abilities.q.icon, true],
   ]);
   hud.setHp(player.hp, player.maxHp);
 }
@@ -304,6 +305,7 @@ function setupNet(n: Net) {
   n.onHit = (from, h) => {
     if (player.dead || intermission) return;
     const killed = player.takeDamage(h.dmg, h.kb, h.slow);
+    if (h.blind && !player.dead) hud.setBlind(h.blind);
     hud.hurt();
     hud.setHp(player.hp, player.maxHp);
     if (killed) {
@@ -337,7 +339,7 @@ function sendState() {
   const s: PlayerState = {
     n: myName, c: heroIndex, p: r3(b.pos), v: r3(b.vel), y: +tpc.yaw.toFixed(3), pi: +tpc.pitch.toFixed(3),
     hp: player.hp, a: player.aiming > 0.5 ? 1 : 0, g: b.grounded ? 1 : 0, dead: player.dead ? 1 : 0, k: kills, d: deaths,
-    m: matchNo, ar: player.armorT > 0 ? 1 : 0,
+    m: matchNo, ar: player.armorT > 0 ? 1 : 0, iv: player.veilT > 0 ? 1 : 0,
   };
   net.sendState(s);
 }
@@ -354,7 +356,7 @@ function aoeTargets(): AoeTarget[] {
   const list: AoeTarget[] = [];
   for (const r of remotes.values()) {
     if (!r.alive) continue;
-    list.push({ pos: r.model.root.position, apply: (dmg, kb, slow) => net?.sendHit(r.id, { dmg, kb, slow }) });
+    list.push({ pos: r.model.root.position, apply: (dmg, kb, slow, blind) => net?.sendHit(r.id, { dmg, kb, slow, blind }) });
   }
   for (const d of dummies) {
     if (!d.alive) continue;
@@ -379,11 +381,21 @@ function liveTargets() {
   return [...dummies.map((d) => d.hitbox), ...[...remotes.values()].filter((r) => r.alive).map((r) => r.hitbox)];
 }
 
-/** spara verso il mirino; spread = deviazione casuale (radianti) */
+// anteprima dei personaggi: eroe vicino ai manichini, che mira sempre a quello centrale
+const G_POS = new THREE.Vector3(0, 0, 11);
+const G_TARGET = new THREE.Vector3(0, 1.3, 7);
+
+/** punto mirato: il centro dello schermo, oppure il manichino centrale nell'anteprima */
+function aimAt(withTargets = true) {
+  if (mode === 'gallery') return G_TARGET.clone();
+  return tpc.aimPoint(arena.solids, withTargets ? liveTargets() : []);
+}
+
+/** spara verso il mirino; spread = deviazione orizzontale (radianti) */
 function shoot(def: ShotDef, kind: string, spread = 0) {
   scene.updateMatrixWorld();
   player.model.muzzle.getWorldPosition(muzzle);
-  const aim = tpc.aimPoint(arena.solids, liveTargets());
+  const aim = aimAt();
   if (spread) {
     const d = aim.clone().sub(muzzle);
     const len = d.length();
@@ -405,7 +417,7 @@ function groundHeight(p: THREE.Vector3) {
 
 /** punto a terra dove si mira, entro una gittata */
 function aimGround(range: number) {
-  const aim = tpc.aimPoint(arena.solids);
+  const aim = aimAt(false);
   const from = player.body.pos.clone();
   const dir = aim.clone().sub(from);
   if (dir.length() > range) aim.copy(from.addScaledVector(dir.normalize(), range));
@@ -427,6 +439,30 @@ function activate(slot: Slot) {
     player[cdKey] = h.abilities[slot].cd;
   }
   const yaw = +tpc.yaw.toFixed(3);
+  /** primo bersaglio vivo in un cono davanti a sé */
+  const nearestInCone = (from: THREE.Vector3, range: number, angle: number, exclude: AoeTarget[] = []) => {
+    let best: AoeTarget | null = null, bestD = range;
+    for (const t of aoeTargets()) {
+      if (exclude.some((e) => e.pos === t.pos)) continue;
+      const d = t.pos.clone().sub(from).setY(0);
+      const len = d.length();
+      if (len > bestD || len < 0.01) continue;
+      if (angle < Math.PI && d.normalize().dot(fwd) < Math.cos(angle)) continue;
+      best = t; bestD = len;
+    }
+    return best;
+  };
+  /** avanza fino a dist metri senza attraversare i muri */
+  const travel = (dist: number) => {
+    const to = b.pos.clone();
+    const step = fwd.clone().multiplyScalar(0.3);
+    for (let d = 0; d < dist; d += 0.3) {
+      const next = to.clone().add(step);
+      if (pointBlocked(next.clone().setY(next.y + 1), arena.colliders) || pointBlocked(next.clone().setY(next.y + 0.5), arena.colliders)) break;
+      to.copy(next);
+    }
+    return to;
+  };
   const pos = r3(b.pos);
   switch (`${h.id}:${slot}`) {
     // Terra
@@ -450,14 +486,7 @@ function activate(slot: Slot) {
     case 'air:rmb': cast({ k: 'gust', p: pos, y: yaw }); break;
     case 'air:e': for (let i = -2; i <= 2; i++) shoot(SPECIAL_SHOTS.blade, 'blade', i * 0.09); break;
     case 'air:f': {
-      // avanza a piccoli passi finché non trova un ostacolo
-      const to = b.pos.clone();
-      const step = fwd.clone().multiplyScalar(0.3);
-      for (let d = 0; d < ABILITY.blink.dist; d += 0.3) {
-        const next = to.clone().add(step);
-        if (pointBlocked(next.clone().setY(next.y + 1), arena.colliders) || pointBlocked(next.clone().setY(next.y + 0.5), arena.colliders)) break;
-        to.copy(next);
-      }
+      const to = travel(ABILITY.blink.dist);
       cast({ k: 'blink', p: pos, t: r3(to) });
       b.pos.copy(to);
       b.vel.set(0, Math.max(b.vel.y, 0), 0);
@@ -469,6 +498,83 @@ function activate(slot: Slot) {
     case 'water:e': cast({ k: 'wave', p: pos, y: yaw }); break;
     case 'water:f': cast({ k: 'puddle', p: r3(aimGround(30)) }); break;
     case 'water:q': cast({ k: 'tsunami', p: pos, y: yaw }); break;
+    // Fulmine
+    case 'lightning:rmb': {
+      const A = ABILITY.chain;
+      const hitList: AoeTarget[] = [];
+      let from = b.pos.clone();
+      let t = nearestInCone(from, A.range, A.angle);
+      while (t && hitList.length < A.hops) {
+        hitList.push(t);
+        from = t.pos.clone();
+        t = nearestInCone(from, A.jump, Math.PI, hitList);
+      }
+      for (const h2 of hitList) {
+        h2.apply(A.damage, [0, 3, 0], 0.5);
+        dealt(h2.pos.clone().setY(h2.pos.y + 1.2), A.damage);
+      }
+      // senza bersagli il fulmine va comunque dove si mira
+      const pts = hitList.length ? hitList.map((h2) => r3(h2.pos.clone().setY(h2.pos.y + 1.2))) : [r3(aimAt())];
+      cast({ k: 'chain', p: pos, pts });
+      break;
+    }
+    case 'lightning:e': {
+      const to = travel(ABILITY.zap.dist);
+      cast({ k: 'zap', p: pos, t: r3(to) });
+      b.pos.copy(to);
+      b.vel.set(0, Math.max(b.vel.y, 0), 0);
+      break;
+    }
+    case 'lightning:f': cast({ k: 'static', p: r3(aimGround(35)) }); break;
+    case 'lightning:q': {
+      const A = ABILITY.storm;
+      const c = aimGround(45);
+      const pts: [number, number, number][] = [r3(c)];
+      for (let i = 1; i < A.count; i++) {
+        const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * A.spread;
+        const q = c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+        q.y = groundHeight(q.clone().setY(c.y + 0.5));
+        pts.push(r3(q));
+      }
+      cast({ k: 'storm', p: r3(c), pts });
+      break;
+    }
+    // Ombra
+    case 'shadow:rmb': player.veilT = ABILITY.veil.duration; cast({ k: 'veil', p: pos }); break;
+    case 'shadow:e': {
+      const A = ABILITY.backstab;
+      const t = nearestInCone(b.pos, A.range, A.angle);
+      if (t) {
+        // appare dietro al bersaglio, girato verso di lui
+        const dir = t.pos.clone().sub(b.pos).setY(0).normalize();
+        const to = t.pos.clone().addScaledVector(dir, 1.3);
+        if (!pointBlocked(to.clone().setY(to.y + 1), arena.colliders)) {
+          cast({ k: 'backstab', p: pos, t: r3(to) });
+          b.pos.copy(to);
+          tpc.yaw = Math.atan2(dir.x, dir.z);
+        }
+        t.apply(A.damage, [+(dir.x * 5).toFixed(2), 3, +(dir.z * 5).toFixed(2)]);
+        dealt(t.pos.clone().setY(t.pos.y + 1.2), A.damage);
+      } else {
+        const to = travel(6);
+        cast({ k: 'backstab', p: pos, t: r3(to) });
+        b.pos.copy(to);
+      }
+      b.vel.set(0, Math.max(b.vel.y, 0), 0);
+      break;
+    }
+    case 'shadow:f': {
+      const old = player.history[0];
+      if (old) {
+        cast({ k: 'recall', p: pos, t: r3(old.p) });
+        b.pos.copy(old.p);
+        b.vel.set(0, 0, 0);
+      }
+      player.heal(ABILITY.recall.heal);
+      hud.setHp(player.hp, player.maxHp);
+      break;
+    }
+    case 'shadow:q': cast({ k: 'night', p: pos }); break;
   }
   return true;
 }
@@ -485,7 +591,6 @@ function useAbilities() {
 }
 
 // --- Sezione "Personaggi": statistiche e anteprima delle abilità ---
-const G_POS = new THREE.Vector3(0, 0, 16);
 let galleryHero = heroIndex;
 
 function stat(label: string, value: number, max: number, text: string) {
@@ -497,8 +602,9 @@ function renderGallery() {
   const body = $('gallery-body');
   $('gallery').style.setProperty('--c', hex(h.look.glow));
   document.querySelectorAll('#gallery-tabs button').forEach((b, i) => b.classList.toggle('sel', i === galleryHero));
+  const icons: Record<string, string> = { rmb: h.abilities.rmb.icon, e: h.abilities.e.icon, f: h.abilities.f.icon, q: h.abilities.q.icon, dodge: '👟', base: '🎯' };
   const ab = (key: string, slot: string, name: string, desc: string, cd: string, ult = false) =>
-    `<div class="ability"><div class="key ${ult ? 'ult' : ''}">${key}</div><div><b>${name}</b><small>${desc} <i>${cd}</i></small></div><button data-slot="${slot}">▶ Prova</button></div>`;
+    `<div class="ability"><div class="key ${ult ? 'ult' : ''}">${icons[slot] ?? ''}<br>${key}</div><div><b>${name}</b><small>${desc} <i>${cd}</i></small></div><button data-slot="${slot}">▶ Prova</button></div>`;
   body.innerHTML = `
     <h3>${h.name}</h3><div class="role">${h.role}</div><p class="desc">${h.desc}</p>
     ${stat('Vita', h.hp, 280, String(h.hp))}
@@ -534,6 +640,7 @@ function galleryPlayer() {
 
 function resetGalleryPos() {
   player.respawn(G_POS, 0);
+  player.history = [];
   player.protection = 0;
   tpc.yaw = 0;
   tpc.pitch = -0.12;
@@ -542,7 +649,9 @@ function resetGalleryPos() {
 function openGallery() {
   mode = 'gallery';
   galleryHero = heroIndex;
-  dummies = [new Dummy(new THREE.Vector3(-3.5, 0, 7.5)), new Dummy(new THREE.Vector3(0, 0, 6.5)), new Dummy(new THREE.Vector3(3.5, 0, 7.5))];
+  // manichini vicini e affiancati: anche i colpi a ventaglio vanno a segno
+  dummies = [-1.1, 0, 1.1].map((x) => new Dummy(new THREE.Vector3(x, 0, G_TARGET.z)));
+  for (const d of dummies) d.immortal = true;
   for (const d of dummies) scene.add(d.root);
   galleryPlayer();
   renderGallery();
@@ -562,15 +671,20 @@ function leaveGallery() {
 
 function preview(slot: string) {
   resetGalleryPos();
+  abilities.clearWalls();
   player.cdR = player.cdE = player.cdF = 0;
   player.dodgeCd = 0;
-  for (const d of dummies) if (!d.alive || d.hp < d.maxHp) d.hp = d.maxHp;
+  for (const d of dummies) d.hp = d.maxHp;
   if (slot === 'base') {
     for (let i = 0; i < 5; i++) tweens.add(i * player.hero.fireRate + 0.001, () => {}, () => { player.aiming = 1; shoot(player.hero.shot, 'base'); });
   } else if (slot === 'dodge') {
     const right = new THREE.Vector3(1, 0, 0);
     player.dodge(right);
     tweens.add(0.6, () => {}, () => { player.dodgeCd = 0; player.dodge(right.negate()); });
+  } else if (slot === 'f' && player.hero.id === 'shadow') {
+    // per mostrare il Ritorno: prima si sposta, poi torna indietro
+    player.dodge(new THREE.Vector3(1, 0, 0));
+    tweens.add(0.7, () => {}, () => activate('f'));
   } else {
     if (slot === 'q') player.ult = 1;
     activate(slot as Slot);

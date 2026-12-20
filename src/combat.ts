@@ -44,12 +44,16 @@ export class Dummy {
     this.root.position.copy(home);
   }
 
+  /** nell'anteprima i manichini non muoiono mai */
+  immortal = false;
+
   get alive() { return this.dead <= 0; }
 
   damage(n: number) {
     if (!this.alive) return false;
     this.hp = Math.max(0, this.hp - n);
     this.flash = 0.1;
+    if (this.immortal && this.hp === 0) this.hp = this.maxHp;
     if (this.hp === 0) this.dead = 3;
     return this.hp === 0;
   }

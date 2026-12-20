@@ -13,10 +13,10 @@ export interface ShotDef {
 
 export type Slot = 'rmb' | 'e' | 'f' | 'q';
 
-export interface AbilityInfo { name: string; cd: number; desc: string }
+export interface AbilityInfo { name: string; cd: number; desc: string; icon: string }
 
 export interface HeroDef {
-  id: 'earth' | 'fire' | 'air' | 'water';
+  id: 'earth' | 'fire' | 'air' | 'water' | 'lightning' | 'shadow';
   name: string;
   role: string;
   hp: number;
@@ -52,10 +52,10 @@ export const HEROES: HeroDef[] = [
     baseDesc: 'Proiettile lento e pesante.',
     dodge: { speed: 17, time: 0.22, cd: 3 },
     abilities: {
-      rmb: { name: 'Scossa', cd: 7, desc: 'Onda d\'urto attorno a sé: danni e nemici sbalzati in aria.' },
-      e: { name: 'Muro di roccia', cd: 10, desc: 'Alza un muro davanti a sé per 6 secondi. Ferma colpi e giocatori.' },
-      f: { name: 'Pelle di pietra', cd: 12, desc: 'Per 4 secondi subisce il 60% di danni in meno.' },
-      q: { name: 'Frana', cd: 0, desc: 'Un enorme macigno cade dove miri dopo un avviso a terra.' },
+      rmb: { name: 'Scossa', icon: '💥', cd: 7, desc: 'Onda d\'urto attorno a sé: danni e nemici sbalzati in aria.' },
+      e: { name: 'Muro di roccia', icon: '🧱', cd: 10, desc: 'Alza un muro davanti a sé per 6 secondi. Ferma colpi e giocatori.' },
+      f: { name: 'Pelle di pietra', icon: '🛡️', cd: 12, desc: 'Per 4 secondi subisce il 60% di danni in meno.' },
+      q: { name: 'Frana', icon: '🪨', cd: 0, desc: 'Un enorme macigno cade dove miri dopo un avviso a terra.' },
     },
     desc: 'Lento e resistente. Protegge, blocca e schiaccia.',
     difficulty: 1,
@@ -74,10 +74,10 @@ export const HEROES: HeroDef[] = [
     baseDesc: 'Colpi rapidissimi con danno basso.',
     dodge: { speed: 24, time: 0.2, cd: 2 },
     abilities: {
-      rmb: { name: 'Ali di fiamma', cd: 8, desc: 'Balzo in alto e planata lenta.' },
-      e: { name: 'Palla di fuoco', cd: 6, desc: 'Sfera lenta che esplode all\'impatto con danno ad area.' },
-      f: { name: 'Fiammata', cd: 7, desc: 'Getto di fuoco a cono davanti a sé, a corto raggio.' },
-      q: { name: 'Supernova', cd: 0, desc: 'Si alza in aria ed esplode, colpendo tutto attorno.' },
+      rmb: { name: 'Ali di fiamma', icon: '🪽', cd: 8, desc: 'Balzo in alto e planata lenta.' },
+      e: { name: 'Palla di fuoco', icon: '☄️', cd: 6, desc: 'Sfera lenta che esplode all\'impatto con danno ad area.' },
+      f: { name: 'Fiammata', icon: '🔥', cd: 7, desc: 'Getto di fuoco a cono davanti a sé, a corto raggio.' },
+      q: { name: 'Supernova', icon: '🌟', cd: 0, desc: 'Si alza in aria ed esplode, colpendo tutto attorno.' },
     },
     desc: 'Veloce e fragile. Tanti danni, da usare con astuzia.',
     difficulty: 2,
@@ -97,10 +97,10 @@ export const HEROES: HeroDef[] = [
     baseDesc: 'Colpo velocissimo e preciso. Passiva: doppio salto.',
     dodge: { speed: 26, time: 0.18, cd: 2 },
     abilities: {
-      rmb: { name: 'Raffica', cd: 6, desc: 'Folata a cono che respinge lontano i nemici.' },
-      e: { name: 'Ventaglio', cd: 7, desc: 'Cinque lame di vento a ventaglio, come un fucile a pompa.' },
-      f: { name: 'Passo del vento', cd: 6, desc: 'Teletrasporto di 9 metri nella direzione in cui guardi.' },
-      q: { name: 'Uragano', cd: 0, desc: 'Un tornado dove miri: per 4 secondi solleva e ferisce i nemici.' },
+      rmb: { name: 'Raffica', icon: '🌬️', cd: 6, desc: 'Folata a cono che respinge lontano i nemici.' },
+      e: { name: 'Ventaglio', icon: '🍃', cd: 7, desc: 'Cinque lame di vento a ventaglio, come un fucile a pompa.' },
+      f: { name: 'Passo del vento', icon: '💨', cd: 6, desc: 'Teletrasporto di 9 metri nella direzione in cui guardi.' },
+      q: { name: 'Uragano', icon: '🌪️', cd: 0, desc: 'Un tornado dove miri: per 4 secondi solleva e ferisce i nemici.' },
     },
     desc: 'Agilissimo e sfuggente. Sposta i nemici e sparisce.',
     difficulty: 3,
@@ -119,13 +119,57 @@ export const HEROES: HeroDef[] = [
     baseDesc: 'Colpo di media velocità e buon danno.',
     dodge: { speed: 20, time: 0.2, cd: 2.5 },
     abilities: {
-      rmb: { name: 'Sorgente', cd: 10, desc: 'Si cura di 80 punti vita.' },
-      e: { name: 'Onda', cd: 7, desc: 'Un\'onda avanza davanti a sé: danni e nemici spinti via.' },
-      f: { name: 'Pozza', cd: 9, desc: 'Una pozza dove miri: per 4 secondi rallenta e ferisce chi ci sta sopra.' },
-      q: { name: 'Tsunami', cd: 0, desc: 'Un\'onda gigante che travolge e rallenta tutti davanti a sé.' },
+      rmb: { name: 'Sorgente', icon: '💧', cd: 10, desc: 'Si cura di 80 punti vita.' },
+      e: { name: 'Onda', icon: '🌊', cd: 7, desc: 'Un\'onda avanza davanti a sé: danni e nemici spinti via.' },
+      f: { name: 'Pozza', icon: '🫧', cd: 9, desc: 'Una pozza dove miri: per 4 secondi rallenta e ferisce chi ci sta sopra.' },
+      q: { name: 'Tsunami', icon: '🌀', cd: 0, desc: 'Un\'onda gigante che travolge e rallenta tutti davanti a sé.' },
     },
     desc: 'Resistente e insidiosa. Rallenta, respinge e si cura.',
     difficulty: 2,
+  },
+  {
+    id: 'lightning',
+    name: 'Saetta',
+    role: 'Fulmine · Cecchino',
+    hp: 175,
+    speed: 7.8,
+    jump: 9.6,
+    look: { kind: 'lightning', skin: 0xd8b090, body: 0x3a3f6a, accent: 0xe8c84a, glow: 0xfff06a, hair: 0xf8f0c0 },
+    fireRate: 0.4,
+    shot: { color: 0xfff06a, size: 0.1, speed: 170, damage: 30 },
+    baseName: 'Dardo elettrico',
+    baseDesc: 'Colpo quasi istantaneo, perfetto da lontano.',
+    dodge: { speed: 24, time: 0.18, cd: 2.5 },
+    abilities: {
+      rmb: { name: 'Catena', icon: '⚡', cd: 7, desc: 'Un fulmine colpisce il nemico più vicino davanti a sé e salta su altri due.' },
+      e: { name: 'Scatto elettrico', icon: '🏃', cd: 8, desc: 'Scatta di 12 metri in avanti folgorando chi attraversa.' },
+      f: { name: 'Campo statico', icon: '🔋', cd: 10, desc: 'Una zona elettrica dove miri: rallenta e ferisce per 3 secondi.' },
+      q: { name: 'Tempesta', icon: '🌩️', cd: 0, desc: 'Sei fulmini cadono attorno al punto in cui miri.' },
+    },
+    desc: 'Preciso e letale da lontano. Colpisce più nemici insieme.',
+    difficulty: 2,
+  },
+  {
+    id: 'shadow',
+    name: 'Eclissi',
+    role: 'Ombra · Assassino',
+    hp: 165,
+    speed: 8,
+    jump: 9.6,
+    look: { kind: 'shadow', skin: 0x8a7a8a, body: 0x2a2236, accent: 0x5a3a7a, glow: 0xb57aff, hair: 0x1a1424 },
+    fireRate: 0.18,
+    shot: { color: 0xb57aff, size: 0.11, speed: 85, damage: 15 },
+    baseName: 'Pugnali d\'ombra',
+    baseDesc: 'Lame rapide a media distanza.',
+    dodge: { speed: 26, time: 0.18, cd: 2 },
+    abilities: {
+      rmb: { name: 'Velo d\'ombra', icon: '👻', cd: 10, desc: 'Diventa invisibile agli avversari per 3 secondi.' },
+      e: { name: 'Colpo alle spalle', icon: '🗡️', cd: 8, desc: 'Appare dietro al nemico più vicino davanti a sé e lo colpisce forte.' },
+      f: { name: 'Ritorno', icon: '⏪', cd: 9, desc: 'Torna dove si trovava 3 secondi fa e recupera un po\' di vita.' },
+      q: { name: 'Notte eterna', icon: '🌑', cd: 0, desc: 'Una cupola di buio attorno a sé: acceca e ferisce i nemici all\'interno.' },
+    },
+    desc: 'Sfuggente e pericoloso da vicino. Colpisce e sparisce.',
+    difficulty: 3,
   },
 ];
 

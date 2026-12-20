@@ -83,7 +83,7 @@ export class RemotePlayer {
   update(dt: number) {
     const s = this.state;
     if (!s || this.snaps.length === 0) return;
-    this.model.root.visible = !s.dead;
+    this.model.root.visible = !s.dead && !s.iv;
     this.hitbox.visible = false;
 
     const rt = performance.now() - INTERP_DELAY;

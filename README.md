@@ -46,14 +46,14 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe, con il pulsante **Prova** per vedere ogni abilità in azione sui manichini.
 
-| | Macigno · Terra | Vampa · Fuoco | Brezza · Aria | Marea · Acqua |
-|---|---|---|---|---|
-| Ruolo | Difensore, 260 vita | Attaccante, 180 vita | Mobilità, 170 vita, doppio salto | Controllo, 220 vita |
-| Clic sinistro | Scaglia di pietra | Raffica di fiammelle | Lama di vento | Sfera d'acqua |
-| Clic destro | Scossa | Ali di fiamma | Raffica (respinge) | Sorgente (cura) |
-| E | Muro di roccia | Palla di fuoco | Ventaglio (5 lame) | Onda |
-| F | Pelle di pietra (-60% danni) | Fiammata (cono) | Passo del vento (teletrasporto) | Pozza (rallenta) |
-| Q | Frana | Supernova | Uragano | Tsunami |
+| | Macigno · Terra | Vampa · Fuoco | Brezza · Aria | Marea · Acqua | Saetta · Fulmine | Eclissi · Ombra |
+|---|---|---|---|---|---|---|
+| Ruolo | Difensore, 260 vita | Attaccante, 180 vita | Mobilità, 170 vita, doppio salto | Controllo, 220 vita | Cecchino, 175 vita | Assassino, 165 vita |
+| Clic sinistro | Scaglia di pietra | Raffica di fiammelle | Lama di vento | Sfera d'acqua | Dardo elettrico | Pugnali d'ombra |
+| Clic destro | Scossa | Ali di fiamma | Raffica (respinge) | Sorgente (cura) | Catena (fulmine che rimbalza) | Velo d'ombra (invisibile) |
+| E | Muro di roccia | Palla di fuoco | Ventaglio (5 lame) | Onda | Scatto elettrico | Colpo alle spalle |
+| F | Pelle di pietra (-60% danni) | Fiammata (cono) | Passo del vento (teletrasporto) | Pozza (rallenta) | Campo statico (rallenta) | Ritorno (indietro di 3 s) |
+| Q | Frana | Supernova | Uragano | Tsunami | Tempesta | Notte eterna (acceca) |
 
 ## Scontri
 

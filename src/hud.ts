@@ -11,10 +11,17 @@ export class Hud {
   private hitTimer = 0;
   private vignette = $('vignette');
   private vigTimer = 0;
+  private blind = $('blind');
+  private blindT = 0;
   private feed = $('killfeed');
   private death = $('death');
   private board = $('scoreboard');
   private badge = $('room-badge');
+
+  /** schermo oscurato (Notte eterna) */
+  setBlind(sec: number) {
+    this.blindT = Math.max(this.blindT, sec);
+  }
 
   hurt() {
     this.vignette.classList.add('on');
@@ -63,21 +70,25 @@ export class Hud {
     this.hpText.textContent = `${Math.ceil(hp)} / ${max}`;
   }
 
-  /** crea le caselle delle abilità: [tasto, nome, è l'ultimate] */
-  buildSlots(heroName: string, slots: [string, string, boolean][]) {
+  /** crea le caselle delle abilità: [tasto, nome, icona, è l'ultimate] */
+  buildSlots(heroName: string, slots: [string, string, string, boolean][]) {
     $('hero-label').textContent = heroName.toUpperCase();
     const box = $('bottom-right');
     box.innerHTML = '';
-    this.slots = slots.map(([key, name, ult]) => {
+    this.slots = slots.map(([key, name, icon, ult]) => {
       const el = document.createElement('div');
       el.className = 'slot' + (ult ? ' ult' : '');
       const cd = document.createElement('div');
       cd.className = 'cd';
+      const ic = document.createElement('div');
+      ic.className = 'icon';
+      ic.textContent = icon;
       const b = document.createElement('b');
       b.textContent = key;
       const sm = document.createElement('small');
       sm.textContent = name;
-      el.append(cd, b, sm);
+      el.title = name;
+      el.append(cd, ic, b, sm);
       box.appendChild(el);
       return { cd, el };
     });
@@ -117,6 +128,8 @@ export class Hud {
   }
 
   update(dt: number) {
+    this.blindT = Math.max(0, this.blindT - dt);
+    this.blind.style.opacity = String(Math.min(1, this.blindT * 2) * 0.9);
     if (this.vigTimer > 0) {
       this.vigTimer -= dt;
       if (this.vigTimer <= 0) this.vignette.classList.remove('on');
