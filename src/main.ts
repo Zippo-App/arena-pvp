@@ -10,14 +10,14 @@ import { ThirdPersonCamera } from './camera';
 import { Input } from './input';
 import { Player } from './player';
 import { Dummy, Projectiles } from './combat';
-import { Effects, Tweens, explosion } from './fx';
+import { Effects, Tweens, explosion, setGround } from './fx';
 import { Hud } from './hud';
 import { Net, randomRoomCode, ROOM_CODE_CHARS, type PlayerState } from './net';
 import { RemotePlayer } from './remote';
 import { HEROES, SPECIAL_SHOTS, ULT_DAMAGE, MATCH_KILLS, dps, type ShotDef, type Slot } from './heroes';
 import { Abilities, ABILITY, type AbilityMsg, type AoeTarget } from './abilities';
 import { pointBlocked } from './physics';
-import { loadModels, setAvatarFx } from './models';
+import { loadModels, setAvatarFx, SLAB_TIMING } from './models';
 
 // --- Renderer e scena ---
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -68,6 +68,7 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 const arena = buildArena();
+setGround(arena.solids.slice());
 scene.add(arena.group);
 const crystal = arena.group.getObjectByName('crystal')!;
 
@@ -151,10 +152,10 @@ heroCards('hero-next');
 function setupHeroHud() {
   const h = player.hero;
   hud.buildSlots(`${h.name} · ${h.role}`, [
+    ['SHIFT', h.dodge.name, h.dodge.icon, false],
     ['DESTRO', h.abilities.rmb.name, h.abilities.rmb.icon, false],
     ['E', h.abilities.e.name, h.abilities.e.icon, false],
     ['F', h.abilities.f.name, h.abilities.f.icon, false],
-    ['SHIFT', h.dodge.name, h.dodge.icon, false],
     ['Q', h.abilities.q.name, h.abilities.q.icon, true],
   ]);
   hud.setHp(player.hp, player.maxHp);
@@ -448,10 +449,12 @@ function fireBase() {
   const fwd = tpc.forward();
   switch (h.id) {
     case 'earth': {
-      // batte il piede, spunta una roccia e la calcia
-      const at = player.body.pos.clone().addScaledVector(fwd, 0.8);
+      // solleva un masso dal terreno e lo lancia dove si mira
+      const at = player.body.pos.clone().addScaledVector(fwd, 0.6);
       cast({ k: 'slab', p: r3(at) });
-      tweens.add(0.3, () => {}, () => { if (!player.dead) shoot(h.shot, 'base', 0, at.clone().setY(at.y + 0.45)); });
+      tweens.add(SLAB_TIMING.release, () => {}, () => {
+        if (!player.dead) shoot(h.shot, 'base', 0, player.model.muzzle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.12, 0)));
+      });
       break;
     }
     case 'fire': {
@@ -750,7 +753,9 @@ function updateMeteor(dt: number) {
 let highlighted: AoeTarget | null = null;
 function updateHighlight() {
   let t: AoeTarget | null = null;
-  if (player.hero.id === 'shadow' && player.cdE <= 0 && !player.dead) t = aimedTarget(ABILITY.backstab.range, ABILITY.backstab.aim);
+  // solo quando Back Stab è davvero utilizzabile (pronto, vivo, partita in corso)
+  const ready = player.hero.id === 'shadow' && player.cdE <= 0 && !player.dead && !intermission && !player.meteor;
+  if (ready) t = aimedTarget(ABILITY.backstab.range, ABILITY.backstab.aim);
   if (t?.pos === highlighted?.pos) return;
   highlighted?.hl?.(false);
   t?.hl?.(true);
@@ -792,9 +797,9 @@ function renderGallery() {
     `<div class="ability"><div class="key ${ult ? 'ult' : ''}">${icons[slot] ?? ''}<br>${key}</div><div><b>${name}</b><small>${desc} <i>${cd}</i></small></div><button data-slot="${slot}">▶ Prova</button></div>`;
   body.innerHTML = `
     <h3>${h.name}</h3><div class="role">${h.role}</div><p class="desc">${h.desc}</p><p class="note">Trascina sulla scena per girare attorno all'eroe.</p>
-    ${stat('Vita', h.hp, 280, String(h.hp))}
+    ${stat('Vita', h.hp, 1200, String(h.hp))}
     ${stat('Velocità', h.speed, 8.5, h.speed.toFixed(1))}
-    ${stat('Danni al secondo', dps(h), 160, String(dps(h)))}
+    ${stat('Danni al secondo', dps(h), 70, String(dps(h)))}
     ${stat('Schivata (ricarica)', 4 - h.dodge.cd, 3, h.dodge.cd + ' s')}
     ${stat('Difficoltà', h.difficulty, 3, '★'.repeat(h.difficulty))}
     <div style="margin-top:14px"></div>
@@ -995,7 +1000,7 @@ function frame(time?: number) {
 
   if (mode !== 'menu') {
     const h = player.hero;
-    hud.setSlots([player.cdR / h.abilities.rmb.cd, player.cdE / h.abilities.e.cd, player.cdF / h.abilities.f.cd, player.dodgeCd / h.dodge.cd, player.ult]);
+    hud.setSlots([player.dodgeCd / h.dodge.cd, player.cdR / h.abilities.rmb.cd, player.cdE / h.abilities.e.cd, player.cdF / h.abilities.f.cd, player.ult]);
     hud.setHp(player.hp, player.maxHp);
   }
 

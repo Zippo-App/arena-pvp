@@ -255,7 +255,7 @@ export class Effects {
     const d = this.decals[this.nextDecal];
     this.nextDecal = (this.nextDecal + 1) % 80;
     if (!d) return;
-    d.m.position.copy(p);
+    d.m.position.copy(groundAt(p)).y += 0.02;
     d.m.scale.setScalar(size);
     (d.m.material as THREE.MeshBasicMaterial).color.setHex(color);
     d.t = 0; d.life = life;
@@ -422,11 +422,27 @@ export function explosion(scene: THREE.Scene, tw: Tweens, fx: Effects, p: THREE.
   }, () => { scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
 }
 
+
+/* ---------- terreno: gli effetti a terra si appoggiano sulla superficie sotto di loro ---------- */
+const groundRay = new THREE.Raycaster();
+const DOWN = new THREE.Vector3(0, -1, 0);
+let groundMeshes: THREE.Object3D[] = [];
+/** superfici dell'arena su cui appoggiare gli effetti (pavimento, piattaforme, rocce) */
+export function setGround(objs: THREE.Object3D[]) { groundMeshes = objs; }
+/** punto sul terreno sotto p (o subito sopra, se p è appena sotto la superficie) */
+export function groundAt(p: THREE.Vector3): THREE.Vector3 {
+  if (!groundMeshes.length) return p.clone();
+  groundRay.set(new THREE.Vector3(p.x, p.y + 0.6, p.z), DOWN);
+  groundRay.far = 60;
+  const h = groundRay.intersectObjects(groundMeshes, false)[0];
+  return h ? new THREE.Vector3(p.x, h.point.y, p.z) : p.clone();
+}
+
 /** anello piatto che si allarga sul terreno */
 export function shockwave(scene: THREE.Scene, tw: Tweens, p: THREE.Vector3, radius: number, color: number, dur = 0.45) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
-  m.position.copy(p).add(new THREE.Vector3(0, 0.08, 0));
+  m.position.copy(groundAt(p)).y += 0.03;
   scene.add(m);
   tw.add(dur, (k) => {
     m.scale.setScalar(0.5 + radius * k);
@@ -441,7 +457,7 @@ export function warning(scene: THREE.Scene, tw: Tweens, p: THREE.Vector3, radius
   const fill = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
   g.add(ring, fill);
   g.rotation.x = -Math.PI / 2;
-  g.position.copy(p).add(new THREE.Vector3(0, 0.06, 0));
+  g.position.copy(groundAt(p)).y += 0.025;
   scene.add(g);
   tw.add(dur, (k) => fill.scale.setScalar(Math.max(k, 0.01)), () => scene.remove(g));
 }

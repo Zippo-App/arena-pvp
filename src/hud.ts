@@ -77,7 +77,7 @@ export class Hud {
     box.innerHTML = '';
     this.slots = slots.map(([key, name, icon, ult]) => {
       const el = document.createElement('div');
-      el.className = 'slot' + (ult ? ' ult' : '');
+      el.className = 'slot' + (ult ? ' ult' : '') + (key === 'SHIFT' ? ' dodge' : '');
       const cd = document.createElement('div');
       cd.className = 'cd';
       const ic = document.createElement('div');
@@ -102,9 +102,11 @@ export class Hud {
       if (s.el.classList.contains('ult')) {
         s.cd.style.height = `${(1 - v) * 100}%`;
         s.el.classList.toggle('ready', v >= 1);
+        s.el.classList.toggle('cooling', v < 1);
         (s.el.querySelector('b') as HTMLElement).textContent = v >= 1 ? 'Q' : `${Math.floor(v * 100)}%`;
       } else {
         s.cd.style.height = `${v * 100}%`;
+        s.el.classList.toggle('cooling', v > 0.001);
       }
     });
   }

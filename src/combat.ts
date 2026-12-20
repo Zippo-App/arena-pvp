@@ -8,8 +8,8 @@ import type { ShotDef } from './heroes';
 export class Dummy {
   root = new THREE.Group();
   hitbox: THREE.Mesh;
-  hp = 150;
-  readonly maxHp = 150;
+  hp = 1000;
+  readonly maxHp = 1000;
   private bar: THREE.Mesh;
   private barBg: THREE.Mesh;
   private dead = 0;

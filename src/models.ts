@@ -167,16 +167,20 @@ type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
 /** movimento extra fatto a mano, sopra l'animazione */
 type Overlay = 'kick' | 'flip' | 'clap' | 'reach' | 'raise' | 'charge';
 
-type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: string };
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: string; next?: string };
 
 /**
  * Animazione di ogni abilità (la chiave è quella dei messaggi di rete).
  * full = tutto il corpo; altrimenti solo busto e braccia. overlay = ritocco fatto a mano.
  * mirror = clip usata per il colpo con l'altra mano.
  */
+/** Rock Slab: quando il masso arriva in mano e quando parte (secondi dall'inizio) */
+export const SLAB_TIMING = { grab: 0.24, release: 0.62 };
+
 const ABILITY_ANIM: Record<string, AnimSpec> = {
   // Oren (terra)
-  slab: { clip: 'Idle_Loop', len: 0.6, scale: 1, overlay: 'kick', olen: 0.6 },
+  slab: { clip: 'Spell_Simple_Enter', len: 0.42, scale: 1.3, overlay: 'raise', olen: 0.42, next: 'slabthrow' },
+  slabthrow: { clip: 'OverhandThrow', len: 0.5, scale: 2.4 },
   stomp: { clip: 'Sword_Attack', len: 0.7, scale: 1.5, full: true, overlay: 'clap', olen: 0.45 },
   wall: { clip: 'Crouch_Idle_Loop', len: 0.6, scale: 1, full: true },
   wallkick: { clip: 'Idle_Loop', len: 0.5, scale: 1, overlay: 'kick', olen: 0.5 },
@@ -241,9 +245,16 @@ export class AnimatedHero {
   private t = Math.random() * 10;
   private sways: { o: THREE.Object3D; base: THREE.Euler; amt: number }[] = [];
   private boneMap = new Map<string, THREE.Object3D>();
+  /** ossa ritoccate a mano nell'ultimo fotogramma, con la posa che avevano prima */
+  private touched = new Map<THREE.Object3D, THREE.Quaternion>();
   private overlay: { kind: Overlay; t: number; len: number } | null = null;
   /** mano dell'ultimo colpo alternato */
   private leftNext = false;
+  /** animazione che segue (es. solleva il masso -> lo lancia) */
+  private nextAnim: { kind: string; t: number } | null = null;
+  /** masso tenuto in mano da Oren prima del lancio */
+  private heldRock: THREE.Mesh | null = null;
+  private rockT = -1;
   /** stati attivi (armatura, scatti, aure…): una lettera per stato */
   private status = '';
   private armor: THREE.Object3D[] = [];
@@ -319,6 +330,12 @@ export class AnimatedHero {
     const h = Math.max(1, box.max.y - box.min.y);
     const s = st.height / h;
     this.decorate(kind);
+    if (kind === 'earth') {
+      this.heldRock = new THREE.Mesh(rockGeometry(0.3, 5), this.std({ color: 0x8a7458, roughness: 0.95, flatShading: true }));
+      this.heldRock.castShadow = true;
+      this.heldRock.visible = false;
+      this.root.add(this.heldRock);
+    }
     model.scale.set(s * st.width, s, s * st.width);
     // pivot ai fianchi
     this.pivot.position.y = 1;
@@ -547,6 +564,8 @@ export class AnimatedHero {
     if (kind === 'base') kind = this.look.kind === 'earth' ? 'slab' : this.look.kind === 'fire' ? 'wisp' : 'base-' + this.look.kind;
     const spec = ABILITY_ANIM[kind];
     if (!spec) return this.playOnce('cast');
+    this.nextAnim = spec.next ? { kind: spec.next, t: spec.len } : null;
+    if (kind === 'slab') this.rockT = 0;
     if (spec.overlay) this.overlay = { kind: spec.overlay, t: 0, len: spec.olen ?? spec.len };
     // colpi alternati: una volta la destra, una volta la sinistra (specchiando il busto)
     let clip = spec.clip;
@@ -669,9 +688,20 @@ export class AnimatedHero {
     }
   }
 
+  /**
+   * Rimette le ossa ritoccate (torsione del busto, calci, braccia tese) com'erano prima del ritocco.
+   * Senza questo, le ossa che un'animazione non muove accumulano la rotazione a ogni fotogramma.
+   */
+  private restorePose() {
+    for (const [b, q] of this.touched) b.quaternion.copy(q);
+    this.touched.clear();
+  }
+
   /** gira un osso attorno a un asse espresso nel mondo */
   private rotWorld(b: THREE.Object3D | null, axis: THREE.Vector3, angle: number) {
     if (!b || Math.abs(angle) < 1e-4) return;
+    // ricorda la posa dell'animazione: il ritocco vale solo per questo fotogramma
+    if (!this.touched.has(b)) this.touched.set(b, b.quaternion.clone());
     const pq = b.parent!.getWorldQuaternion(new THREE.Quaternion());
     const local = axis.clone().applyQuaternion(pq.clone().invert()).normalize();
     b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(local, angle));
@@ -749,7 +779,11 @@ export class AnimatedHero {
         this.pivot.rotation.set(0, 0, 0);
         this.turn = 0;
         this.overlay = null;
+        this.nextAnim = null;
+        this.rockT = -1;
+        if (this.heldRock) this.heldRock.visible = false;
       }
+      this.restorePose();
       this.mixer.update(dt);
       return;
     }
@@ -762,6 +796,11 @@ export class AnimatedHero {
     }
     this.fullOnceT -= dt;
     this.upperOnceT -= dt;
+    if (this.nextAnim && (this.nextAnim.t -= dt) <= 0) {
+      const k = this.nextAnim.kind;
+      this.nextAnim = null;
+      this.playAbility(k);
+    }
 
     // inclinazione durante gli scatti, nella direzione del movimento
     const leaning = /[rbsm]/.test(this.status);
@@ -801,6 +840,7 @@ export class AnimatedHero {
     this.turn += (targetTurn - this.turn) * Math.min(1, dt * 7);
     this.model.rotation.y = this.turn;
 
+    this.restorePose();
     this.mixer.update(dt);
 
     // il busto compensa la rotazione delle gambe, così guarda sempre avanti:
@@ -824,5 +864,21 @@ export class AnimatedHero {
     }
     this.whirl.rotation.y += dt * 5;
     this.statusFx(dt);
+    this.updateHeldRock(dt);
+  }
+
+  /** il masso segue la mano destra dalla presa fino al lancio */
+  private updateHeldRock(dt: number) {
+    const r = this.heldRock;
+    if (!r) return;
+    if (this.rockT < 0) { r.visible = false; return; }
+    this.rockT += dt;
+    if (this.rockT >= SLAB_TIMING.release) { this.rockT = -1; r.visible = false; return; }
+    r.visible = this.rockT >= SLAB_TIMING.grab;
+    if (!r.visible) return;
+    this.root.updateMatrixWorld(true);
+    const p = this.muzzle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.12, 0));
+    r.position.copy(this.root.worldToLocal(p));
+    r.rotation.set(this.rockT * 2, this.rockT * 3, 0);
   }
 }

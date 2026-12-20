@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { Effects, Tweens, explosion, shockwave, warning, type Element } from './fx';
+import { Effects, Tweens, explosion, shockwave, warning, groundAt, type Element } from './fx';
 import { part } from './toon';
+import { SLAB_TIMING } from './models';
 import { PALETTE, type Arena } from './arena';
 
 /** Messaggio di abilità: lo ricevono tutti per vedere gli effetti; il danno lo applica solo chi la lancia. */
@@ -32,34 +33,34 @@ export interface AoeTarget {
 
 export const ABILITY = {
   // Oren
-  stomp: { radius: 6, damage: 45, push: 9, lift: 8 },
-  wall: { duration: 6, w: 5, h: 3.2, d: 0.9, dist: 3, kickSpeed: 22, kickDist: 24, kickDamage: 70 },
+  stomp: { radius: 6, damage: 85, push: 9, lift: 8 },
+  wall: { duration: 6, w: 5, h: 3.2, d: 0.9, dist: 3, kickSpeed: 22, kickDist: 24, kickDamage: 120 },
   metal: { duration: 4, reduction: 0.5 },
-  rocktomp: { radius: 7, damage: 130, delay: 1.1, range: 45 },
+  rocktomp: { radius: 7, damage: 240, delay: 1.1, range: 45 },
   // Ignis
-  flame: { range: 9, angle: 0.32, damage: 9, tick: 0.12, fuel: 2.5 },
+  flame: { range: 9, angle: 0.32, damage: 10, tick: 0.12, fuel: 2.5 },
   fireball: { charge: 0.4 },
-  pillar: { radius: 2.6, delay: 0.7, damage: 60, burn: 8, range: 40 },
-  meteor: { rise: 0.55, speed: 34, radius: 7, damage: 150, maxTime: 1.6 },
+  pillar: { radius: 2.6, delay: 0.7, damage: 95, burn: 15, range: 40 },
+  meteor: { rise: 0.55, speed: 34, radius: 7, damage: 240, maxTime: 1.6 },
   // Bree
   flystep: { air: 1.2, ground: 1.35 },
-  airslash: { range: 9, angle: 0.6, damage: 35, push: 10, lift: 4 },
-  stream: { range: 14, angle: 0.5, damage: 10, pull: 16, lift: 4 },
-  hurricane: { radius: 4.5, duration: 5, tick: 0.4, damage: 10, lift: 5, slow: 1, speed: 4.5, follow: 22 },
+  airslash: { range: 9, angle: 0.6, damage: 75, push: 10, lift: 4 },
+  stream: { range: 14, angle: 0.5, damage: 30, pull: 16, lift: 4 },
+  hurricane: { radius: 4.5, duration: 5, tick: 0.4, damage: 18, lift: 5, slow: 1, speed: 4.5, follow: 22 },
   // Koralia
-  icespikes: { length: 14, width: 3, damage: 45, slow: 2, pool: 3 },
+  icespikes: { length: 14, width: 3, damage: 90, slow: 2, pool: 3 },
   bubble: { count: 5, interval: 0.08 },
-  healwater: { duration: 4, amount: 120 },
-  tsunami: { length: 26, width: 14, damage: 110, push: 18, time: 1.1, slow: 2.5 },
+  healwater: { duration: 4, amount: 250 },
+  tsunami: { length: 26, width: 14, damage: 220, push: 18, time: 1.1, slow: 2.5 },
   // Zoom
-  chain: { range: 40, aim: 0.14, jump: 8, damage: 38, hops: 3 },
+  chain: { range: 40, aim: 0.14, jump: 8, damage: 60, hops: 3 },
   thunderbolt: { charge: 0.35, dash: 7 },
   conduit: { duration: 5 },
-  tempest: { count: 6, spread: 6, radius: 3, damage: 70, interval: 0.35, warn: 0.6, delay: 0.5 },
+  tempest: { count: 6, spread: 6, radius: 3, damage: 65, interval: 0.35, warn: 0.6, delay: 0.5 },
   // Lilyx
-  backstab: { range: 12, aim: 0.35, damage: 70 },
-  recall: { seconds: 2, heal: 30 },
-  night: { radius: 9, duration: 4, tick: 0.5, damage: 12, blind: 1.2 },
+  backstab: { range: 12, aim: 0.35, damage: 120 },
+  recall: { seconds: 2, heal: 80 },
+  night: { radius: 9, duration: 4, tick: 0.5, damage: 25, blind: 1.2 },
 };
 
 const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -153,12 +154,13 @@ export class Abilities {
 
   /** anello di particelle che si allarga a terra */
   private ring(p: THREE.Vector3, el: Element, n: number, speed: number, y = 0.2) {
+    const ground = groundAt(p);
     const dust = el === 'earth' ? 0xd8c49a : el === 'fire' ? 0x6a5048 : el === 'water' ? 0xeaf8ff : el === 'shadow' ? 0x2a1838 : 0xffffff;
     const glow = ({ earth: 0x9cff6a, fire: 0xffa040, air: 0xc8f4ff, water: 0x7fd4ff, lightning: 0xfff06a, shadow: 0xb57aff } as Record<Element, number>)[el];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
       const v = new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).multiplyScalar(speed * (0.8 + Math.random() * 0.4));
-      const at = p.clone().setY(p.y + y);
+      const at = ground.clone().setY(ground.y + y);
       this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: v, life: [0.6, 0.9], size: [0.7, 1], grow: 2, color: dust, alpha: el === 'shadow' ? 0.6 : 0.45, drag: 3 });
       if (i % 2 === 0) this.fx.emit({ pool: 'glow', count: 1, pos: at, vel: v.multiplyScalar(1.2), life: [0.3, 0.5], size: [0.3, 0.45], color: glow, drag: 3 });
     }
@@ -186,14 +188,15 @@ export class Abilities {
         this.ring(p, 'earth', 28, 11);
         this.fx.flash(up(p), 0x9cff6a, 30, 0.3);
         this.fx.shake(0.45, p);
+        const g = groundAt(p);
         for (let i = 0; i < 8; i++) {
           const a = (i / 8) * Math.PI * 2;
           const spike = part(new THREE.ConeGeometry(0.45, 1.6, 5), PALETTE.stoneDark, 0.04);
           const r = 2.2 + Math.random() * 1.5;
-          spike.position.set(p.x + Math.cos(a) * r, p.y - 1, p.z + Math.sin(a) * r);
+          spike.position.set(p.x + Math.cos(a) * r, g.y - 1, p.z + Math.sin(a) * r);
           spike.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4);
           this.scene.add(spike);
-          this.tw.add(0.7, (k) => (spike.position.y = p.y - 0.9 + Math.sin(Math.min(1, k * 2.2) * Math.PI) * 1.3 - (k > 0.5 ? (k - 0.5) * 2 : 0)), () => this.scene.remove(spike));
+          this.tw.add(0.7, (k) => (spike.position.y = g.y - 0.9 + Math.sin(Math.min(1, k * 2.2) * Math.PI) * 1.3 - (k > 0.5 ? (k - 0.5) * 2 : 0)), () => this.scene.remove(spike));
         }
         if (owned) this.aoe(p, A.radius, A.damage, A.push, A.lift);
         return;
@@ -219,7 +222,7 @@ export class Abilities {
         const A = ABILITY.meteor;
         explosion(this.scene, this.tw, this.fx, up(p, 0.8), A.radius, 0xff7a2a, 'fire');
         this.ring(p, 'fire', 36, 15);
-        this.fx.decal(up(p, 0.04), 0x2a1a14, A.radius * 0.6, 6);
+        this.fx.decal(p, 0x2a1a14, A.radius * 0.6, 6);
         this.fx.shake(0.8, p);
         if (owned) this.aoe(p, A.radius, A.damage, 10, 9);
         return;
@@ -295,13 +298,18 @@ export class Abilities {
     }
   }
 
-  /** Rock Slab: una roccia spunta dal terreno davanti al piede prima del calcio */
+  /** Rock Slab: un masso si stacca dal terreno e sale fino alla mano di Oren */
   private slab(p: THREE.Vector3) {
-    const r = part(new THREE.DodecahedronGeometry(0.32), 0x8a7458, 0.03);
-    r.position.copy(p).setY(p.y - 0.3);
+    const ground = groundAt(p);
+    const r = part(new THREE.DodecahedronGeometry(0.3), 0x8a7458, 0.03);
+    r.position.copy(ground).setY(ground.y - 0.3);
     this.scene.add(r);
-    this.fx.burst('earth', p.clone().setY(p.y + 0.1), 0.6);
-    this.tw.add(0.3, (k) => { r.position.y = p.y - 0.3 + k * 0.7; r.rotation.y = k * 3; }, () => this.scene.remove(r));
+    this.fx.decal(ground, 0x2a1a14, 0.5, 2.5);
+    this.fx.burst('earth', ground.clone().setY(ground.y + 0.1), 0.7);
+    this.tw.add(SLAB_TIMING.grab, (k) => {
+      r.position.y = ground.y - 0.3 + 1.6 * (1 - (1 - k) * (1 - k));
+      r.rotation.set(k * 2, k * 4, k);
+    }, () => this.scene.remove(r));
   }
 
   /** globo che si carica in un punto (palla di fuoco, saetta, maledizione) */
@@ -332,6 +340,7 @@ export class Abilities {
 
   /** colonna di fuoco dopo un avviso a terra */
   private pillar(p: THREE.Vector3, owned: boolean) {
+    p = groundAt(p);
     const A = ABILITY.pillar;
     warning(this.scene, this.tw, p, A.radius, 0xff5a2a, A.delay);
     this.tw.add(A.delay, () => {}, () => {
@@ -341,7 +350,7 @@ export class Abilities {
       this.fx.burst('fire', p.clone().setY(p.y + 0.5), 2.2);
       this.fx.flash(p.clone().setY(p.y + 2), 0xff8a3c, 45, 0.6);
       this.fx.shake(0.3, p);
-      this.fx.decal(p.clone().setY(p.y + 0.04), 0x2a1a14, A.radius, 4);
+      this.fx.decal(p, 0x2a1a14, A.radius, 4);
       this.tw.add(1.2, (k) => {
         col.scale.set(1 - k * 0.5, Math.min(1, k * 6), 1 - k * 0.5);
         col.position.y = p.y + 4.5 * Math.min(1, k * 6);
@@ -392,6 +401,7 @@ export class Abilities {
 
   /** Hurricane: tornado che insegue il nemico più vicino */
   private hurricane(start: THREE.Vector3, id: number, owned: boolean) {
+    start = groundAt(start);
     const A = ABILITY.hurricane;
     const g = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
@@ -422,7 +432,7 @@ export class Abilities {
       } else {
         pos.lerp(state.target, Math.min(1, dt * 6));
       }
-      g.position.copy(pos);
+      g.position.copy(groundAt(pos));
       g.rotation.y += 0.25;
       g.children.forEach((c, i) => (c.rotation.y = -k * 20 * (i + 1)));
       const sc = k < 0.08 ? k / 0.08 : k > 0.92 ? (1 - k) / 0.08 : 1;
@@ -443,12 +453,13 @@ export class Abilities {
 
   /** Ice Spikes: pozza da cui crescono schegge di ghiaccio verso dove si mira */
   private iceSpikes(p: THREE.Vector3, yaw: number, owned: boolean) {
+    p = groundAt(p);
     const A = ABILITY.icespikes;
     const f = fwdOf(yaw);
     const side = new THREE.Vector3(-f.z, 0, f.x);
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(A.width, A.length), new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.55, depthWrite: false }));
     pool.rotation.set(-Math.PI / 2, 0, yaw);
-    pool.position.copy(p).addScaledVector(f, A.length / 2 + 0.8).setY(p.y + 0.04);
+    pool.position.copy(groundAt(p.clone().addScaledVector(f, A.length / 2 + 0.8))).y += 0.02;
     this.scene.add(pool);
     const mat = new THREE.MeshToonMaterial({ color: 0xd8f4ff, emissive: 0x4fc3ff, emissiveIntensity: 0.4, transparent: true, opacity: 0.9 });
     const spikes: THREE.Mesh[] = [];
@@ -489,7 +500,7 @@ export class Abilities {
     this.bolt(hand, hand.clone().setY(hand.y + 40).add(new THREE.Vector3(1, 0, 0)), 0xfff06a, 0.35);
     this.fx.flash(hand, 0xfff06a, 35, 0.3);
     pts.forEach((q, i) => {
-      const at = new THREE.Vector3(...q);
+      const at = groundAt(new THREE.Vector3(...q));
       this.tw.add(A.delay + i * A.interval, () => {}, () => {
         warning(this.scene, this.tw, at, A.radius, 0xfff06a, A.warn);
         this.tw.add(A.warn, () => {}, () => {
@@ -505,6 +516,7 @@ export class Abilities {
   }
 
   private wall(p: THREE.Vector3, yaw: number, id: number) {
+    p = groundAt(p);
     const A = ABILITY.wall;
     const alongX = Math.abs(Math.sin(yaw)) < 0.5; // muro perpendicolare alla direzione di sguardo
     const w = alongX ? A.w : A.d, d = alongX ? A.d : A.w;
@@ -583,6 +595,7 @@ export class Abilities {
   }
 
   private rockfall(p: THREE.Vector3, owned: boolean) {
+    p = groundAt(p);
     const A = ABILITY.rocktomp;
     warning(this.scene, this.tw, p, A.radius, 0x7be05a, A.delay);
     const rock = part(new THREE.DodecahedronGeometry(2.2), PALETTE.stoneDark, 0.08);
@@ -606,6 +619,7 @@ export class Abilities {
   }
 
   private waveFx(p: THREE.Vector3, yaw: number, length: number, width: number, time: number, height: number) {
+    p = groundAt(p);
     const f = fwdOf(yaw);
     const m = new THREE.Mesh(new THREE.CylinderGeometry(height, height, width, 20, 1, false, 0, Math.PI), new THREE.MeshToonMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.75 }));
     m.rotation.set(0, yaw, Math.PI / 2);
@@ -655,6 +669,7 @@ export class Abilities {
 
   /** cupola di buio: acceca e ferisce chi sta dentro */
   private night(p: THREE.Vector3, owned: boolean) {
+    p = groundAt(p);
     const A = ABILITY.night;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(A.radius, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x120a1a, transparent: true, opacity: owned ? 0.42 : 0.97, side: THREE.DoubleSide, depthWrite: !owned }));
     dome.position.copy(p);
