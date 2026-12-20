@@ -82,8 +82,15 @@ export class Player {
     return this.dead;
   }
 
-  respawn(at: THREE.Vector3, yaw: number) {
+  /** sposta l'eroe di colpo (nessun controllo di percorso dal punto precedente) */
+  teleport(at: THREE.Vector3) {
     this.body.pos.copy(at);
+    this.body.prev?.copy(at);
+    (this.body.safe ??= new THREE.Vector3()).copy(at);
+  }
+
+  respawn(at: THREE.Vector3, yaw: number) {
+    this.teleport(at);
     this.body.vel.set(0, 0, 0);
     this.hp = this.maxHp;
     this.dead = false;

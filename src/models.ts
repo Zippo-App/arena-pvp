@@ -6,9 +6,8 @@ import type { HeroKind, HeroLook } from './character';
 import type { Effects } from './fx';
 
 /**
- * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): un modello per eroe,
- * con scheletro aggiunto automaticamente (lo stesso dei Universal Base Characters di Quaternius)
- * e animazioni della Universal Animation Library 1 e 2 (CC0).
+ * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): ogni file contiene il modello,
+ * il suo scheletro (ossa con i nomi di Mixamo) e le sue animazioni: corsa, camminata e una per abilità.
  */
 
 interface ElementStyle {
@@ -26,11 +25,17 @@ const STYLES: Record<HeroKind, ElementStyle> = {
 };
 
 /** ossa del busto: queste seguono le animazioni "da sopra la vita" */
-const UPPER = /^(spine_0[23]|neck_01|Head|clavicle_|upperarm_|lowerarm_|hand_|index_|middle_|pinky_|ring_|thumb_)/;
+const UPPER = /^(mixamorigSpine[12]|mixamorigNeck|mixamorigHead|headfront|mixamorig(Left|Right)(Shoulder|Arm|ForeArm|Hand))/;
+/** nomi delle osse usate dal codice (Mixamo) */
+const B = {
+  hips: 'mixamorigHips', spine: ['mixamorigSpine', 'mixamorigSpine1', 'mixamorigSpine2'], head: 'mixamorigHead',
+  handR: 'mixamorigRightHand', handL: 'mixamorigLeftHand', armR: 'mixamorigRightArm', armL: 'mixamorigLeftArm',
+};
 
 let heroes: Record<HeroKind, GLTF> | null = null;
-const legsClips = new Map<string, THREE.AnimationClip>();
-const upperClips = new Map<string, THREE.AnimationClip>();
+/** clip di ogni eroe, divise in gambe e busto */
+const legsClips: Record<string, Map<string, THREE.AnimationClip>> = {};
+const upperClips: Record<string, Map<string, THREE.AnimationClip>> = {};
 let fxRef: Effects | null = null;
 
 export const modelsReady = () => heroes !== null;
@@ -41,23 +46,52 @@ export const setAvatarFx = (fx: Effects) => (fxRef = fx);
 export async function loadModels(onProgress: (k: number) => void) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const kinds: HeroKind[] = ['earth', 'fire', 'air', 'water'];
-  const files = ['Anims.glb', 'Anims2.glb', ...kinds.map((k) => 'heroes/' + STYLES[k].file + '.glb')];
-  const loaded = files.map(() => 0);
-  const weights = [0.15, 0.25, 0.15, 0.15, 0.15, 0.15];
-  const report = () => onProgress(loaded.reduce((a, k, i) => a + k * weights[i], 0));
-  const [anims, anims2, ...models] = await Promise.all(files.map((f, i) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f, (e) => {
+  const loaded = kinds.map(() => 0);
+  const report = () => onProgress(loaded.reduce((a, k) => a + k / kinds.length, 0));
+  const models = await Promise.all(kinds.map((k, i) => loader.loadAsync(import.meta.env.BASE_URL + 'models/heroes/' + STYLES[k].file + '.glb', (e) => {
     if (e.total) { loaded[i] = e.loaded / e.total; report(); }
   })));
   const bone = (t: THREE.KeyframeTrack) => t.name.slice(0, t.name.lastIndexOf('.'));
-  for (const c of [...anims.animations, ...anims2.animations]) {
-    // solo rotazioni (le proporzioni restano quelle dell'eroe); il bacino tiene l'altezza.
-    // Nessuno spostamento della radice: il movimento lo decide il gioco
-    const tracks = c.tracks.filter((t) => !t.name.endsWith('.position') || bone(t) === 'pelvis');
-    legsClips.set(c.name, new THREE.AnimationClip(c.name + '_legs', c.duration, tracks.filter((t) => !UPPER.test(bone(t)))));
-    upperClips.set(c.name, new THREE.AnimationClip(c.name + '_upper', c.duration, tracks.filter((t) => UPPER.test(bone(t)))));
-  }
+  kinds.forEach((k, i) => {
+    const g = models[i];
+    const hips = g.scene.getObjectByName(B.hips)!;
+    const legs = (legsClips[k] = new Map()), upper = (upperClips[k] = new Map());
+    const clips = [...g.animations, restClip(g.scene, 'Idle', true), restClip(g.scene, 'Rest', false)];
+    // in aria: la posa a metà falcata della corsa, ferma
+    const run = g.animations.find((c) => c.name === 'Running');
+    if (run) clips.push(THREE.AnimationUtils.subclip(run, 'Air', 9, 10, 30));
+    for (const c of clips) {
+      // solo rotazioni; il bacino tiene l'altezza ma non si sposta in avanti o di lato (il movimento lo decide il gioco)
+      const tracks = c.tracks.filter((t) => !t.name.endsWith('.position') || bone(t) === B.hips).map((t) => {
+        if (!t.name.endsWith('.position')) return t;
+        const v = t.values.slice();
+        for (let j = 0; j < v.length; j += 3) { v[j] = hips.position.x; v[j + 2] = hips.position.z; }
+        return new THREE.VectorKeyframeTrack(t.name, t.times, v);
+      });
+      legs.set(c.name, new THREE.AnimationClip(c.name + '_legs', c.duration, tracks.filter((t) => !UPPER.test(bone(t)))));
+      upper.set(c.name, new THREE.AnimationClip(c.name + '_upper', c.duration, tracks.filter((t) => UPPER.test(bone(t)))));
+    }
+  });
   heroes = Object.fromEntries(kinds.map((k, i) => [k, models[i]])) as Record<HeroKind, GLTF>;
   onProgress(1);
+}
+
+/**
+ * Posa di riposo come animazione (i file non hanno una clip "fermo").
+ * breathe = respiro lento del busto e braccia leggermente staccate dai fianchi.
+ */
+function restClip(scene: THREE.Object3D, name: string, breathe: boolean) {
+  const tracks: THREE.KeyframeTrack[] = [];
+  const x = new THREE.Vector3(1, 0, 0), z = new THREE.Vector3(0, 0, 1);
+  scene.traverse((o) => {
+    if (!(o as THREE.Bone).isBone) return;
+    const q0 = o.quaternion.clone();
+    let q1 = q0.clone();
+    if (breathe && /Spine[12]$/.test(o.name)) q1 = q0.clone().multiply(new THREE.Quaternion().setFromAxisAngle(x, -0.025));
+    if (breathe && /(Left|Right)Arm$/.test(o.name)) q1 = q0.clone().multiply(new THREE.Quaternion().setFromAxisAngle(z, 0.04 * (o.name.includes('Left') ? 1 : -1)));
+    tracks.push(new THREE.QuaternionKeyframeTrack(o.name + '.quaternion', [0, 1.6, 3.2], [...q0.toArray(), ...q1.toArray(), ...q0.toArray()]));
+  });
+  return new THREE.AnimationClip(name, breathe ? 3.2 : 0.1, tracks);
 }
 
 /** roccia, ossidiana, ghiaccio: superficie irregolare fatta da un poliedro deformato */
@@ -78,52 +112,72 @@ function rockGeometry(r: number, seed: number, detail = 1) {
 type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
 
 /** movimento extra fatto a mano, sopra l'animazione */
-type Overlay = 'kick' | 'flip' | 'clap' | 'reach' | 'raise' | 'charge';
-
-type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: string; next?: string; from?: number };
+type Overlay = 'flinch';
 
 /**
- * Animazione di ogni abilità (la chiave è quella dei messaggi di rete).
- * full = tutto il corpo; altrimenti solo busto e braccia. overlay = ritocco fatto a mano.
- * mirror = clip usata per il colpo con l'altra mano.
+ * clip = animazione del file dell'eroe; from = da che secondo parte; len = quanto dura nel gioco;
+ * scale = velocità; full = tutto il corpo (altrimenti solo busto e braccia);
+ * mirrorFrom = per i colpi alternati, la seconda volta parte da qui (l'altra mano).
  */
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; from?: number; mirrorFrom?: number };
+
 /** Rock Slab: quando il masso arriva in mano e quando parte (secondi dall'inizio) */
 export const SLAB_TIMING = { grab: 0.24, release: 0.62 };
 
-const ABILITY_ANIM: Record<string, AnimSpec> = {
-  // Oren (terra)
-  slab: { clip: 'Spell_Simple_Enter', len: 0.42, scale: 1.3, overlay: 'raise', olen: 0.42, next: 'slabthrow' },
-  slabthrow: { clip: 'OverhandThrow', len: 0.5, scale: 2.4 },
-  stomp: { clip: 'Jump_Land', len: 0.7, scale: 1.4, full: true, overlay: 'kick', olen: 0.5 },
-  wall: { clip: 'Farm_PlantSeed', len: 0.6, scale: 1.8, full: true, from: 0.7 },
-  wallkick: { clip: 'Idle_Loop', len: 0.5, scale: 1, overlay: 'kick', olen: 0.5 },
-  metal: { clip: 'Sword_Block', len: 0.8, scale: 1.2 },
-  rocktomp: { clip: 'Spell_Simple_Enter', len: 0.9, scale: 1.1, overlay: 'raise', olen: 0.9 },
-  // Ignis (fuoco)
-  wisp: { clip: 'Spell_Simple_Shoot', len: 0.35, scale: 1.6 },
-  flame: { clip: 'Push_Loop', len: 0.25, scale: 1, from: 0.9 },
-  fbcharge: { clip: 'Spell_Simple_Idle_Loop', len: 0.4, scale: 1, overlay: 'charge', olen: 0.4 },
-  fireball: { clip: 'OverhandThrow', len: 0.6, scale: 2.1 },
-  pillar: { clip: 'Shield_OneShot', len: 0.5, scale: 1.3, overlay: 'raise', olen: 0.5 },
-  meteorup: { clip: 'NinjaJump_Start', len: 0.6, scale: 1.2, full: true, overlay: 'raise', olen: 0.6 },
-  // Bree (aria)
-  'base-air': { clip: 'Punch_Cross', len: 0.3, scale: 1.8, mirror: 'Punch_Jab' },
-  flystep: { clip: 'NinjaJump_Start', len: 0.55, scale: 1.6, full: true, overlay: 'flip', olen: 0.55 },
-  airslash: { clip: 'Melee_Hook', len: 0.45, scale: 1.1 },
-  stream: { clip: 'Push_Loop', len: 0.7, scale: 1, from: 0.9 },
-  hurricane: { clip: 'Sword_Regular_C', len: 0.9, scale: 1.4, full: true },
-  // Koralia (acqua)
-  'base-water': { clip: 'Sword_Regular_A', len: 0.4, scale: 1.3, mirror: 'Sword_Regular_B' },
-  icespikes: { clip: 'Farm_PlantSeed', len: 0.6, scale: 2, full: true, from: 0.6 },
-  bubble: { clip: 'Spell_Simple_Shoot', len: 0.2, scale: 2.2 },
-  healwater: { clip: 'Consume', len: 0.8, scale: 1.3 },
-  tsunami: { clip: 'Push_Loop', len: 0.9, scale: 1.2, from: 0.5 },
+interface HeroAnims {
+  /** clip usata durante gli scatti (schivata) */
+  dash?: string;
+  dashFrom?: number;
+  abilities: Record<string, AnimSpec>;
+}
+
+/** Animazione di ogni abilità (la chiave è quella dei messaggi di rete), per eroe */
+const HERO_ANIM: Record<HeroKind, HeroAnims> = {
+  earth: {
+    abilities: {
+      slab: { clip: 'Skill_01', from: 0, len: 0.8, scale: 1 },
+      stomp: { clip: 'mage_soell_cast_2', from: 1.2, len: 0.7, scale: 2, full: true },
+      wall: { clip: 'Charged_Ground_Slam', from: 1.1, len: 0.6, scale: 2.2, full: true },
+      wallkick: { clip: 'Spartan_Kick', from: 0.25, len: 0.6, scale: 1.4, full: true },
+      metal: { clip: 'Block2', from: 0, len: 0.9, scale: 1.5 },
+      rocktomp: { clip: 'Charged_Ground_Slam', from: 0.3, len: 1.1, scale: 2.2, full: true },
+    },
+  },
+  fire: {
+    dash: 'Lean_Forward_Sprint',
+    abilities: {
+      wisp: { clip: 'Skill_02', from: 0.1, len: 0.4, scale: 1.6 },
+      flame: { clip: 'mage_soell_cast_5', from: 2, len: 0.25, scale: 1 },
+      fbcharge: { clip: 'Charged_Spell_Cast_1', from: 0.9, len: 0.4, scale: 1 },
+      fireball: { clip: 'Charged_Spell_Cast_1', from: 2, len: 0.6, scale: 1.8 },
+      pillar: { clip: 'mage_soell_cast', from: 0.3, len: 0.55, scale: 1.5 },
+      meteorup: { clip: 'Jump_and_Slam_Back_Down', from: 0.3, len: 0.6, scale: 1.2, full: true },
+    },
+  },
+  air: {
+    dash: 'slide_light',
+    abilities: {
+      'base-air': { clip: 'Punch_Combo_1', from: 0.45, mirrorFrom: 0.95, len: 0.3, scale: 1.6 },
+      flystep: { clip: 'Backflip_Jump', from: 0.5, len: 0.55, scale: 2.2, full: true },
+      airslash: { clip: 'Lunge_Spin_Kick', from: 0.1, len: 0.6, scale: 1.4, full: true },
+      stream: { clip: 'Punch_Forward_with_Both_Fists', from: 0.8, len: 0.7, scale: 1 },
+      hurricane: { clip: 'mage_soell_cast_3', from: 0, len: 0.9, scale: 1.8, full: true },
+    },
+  },
+  water: {
+    dash: 'slide_right',
+    abilities: {
+      'base-water': { clip: 'mage_soell_cast_4', from: 0.6, len: 0.4, scale: 1.6 },
+      icespikes: { clip: 'mage_soell_cast_2', from: 0.6, len: 0.6, scale: 2, full: true },
+      bubble: { clip: 'mage_soell_cast', from: 0.4, len: 0.2, scale: 2.2 },
+      healwater: { clip: 'mage_soell_cast_7', from: 0.4, len: 0.8, scale: 1.3 },
+      tsunami: { clip: 'mage_soell_cast_1', from: 0.5, len: 0.9, scale: 1.4 },
+    },
+  },
 };
 
 const FLASH_COLOR = new THREE.Color(0xfff2e0);
 
-/** da dove partono le clip usate durante gli scatti (secondi) */
-const DASH_FROM: Record<string, number> = { Shield_Dash: 0.35, Sword_Dash: 0.4 };
 
 export class AnimatedHero {
   root = new THREE.Group();
@@ -153,8 +207,9 @@ export class AnimatedHero {
   private overlay: { kind: Overlay; t: number; len: number } | null = null;
   /** mano dell'ultimo colpo alternato */
   private leftNext = false;
-  /** animazione che segue (es. solleva il masso -> lo lancia) */
-  private nextAnim: { kind: string; t: number } | null = null;
+  private anims!: HeroAnims;
+  /** caduta a terra quando l'eroe viene eliminato (0 = in piedi, 1 = a terra) */
+  private fall = 0;
   /** masso tenuto in mano da Oren prima del lancio */
   private heldRock: THREE.Mesh | null = null;
   private rockT = -1;
@@ -224,7 +279,7 @@ export class AnimatedHero {
     this.root.add(this.pivot);
 
     this.root.updateMatrixWorld(true);
-    for (const [m, name, fallback] of [[this.muzzle, 'hand_r', -0.3], [this.muzzleL, 'hand_l', 0.3]] as const) {
+    for (const [m, name, fallback] of [[this.muzzle, B.handR, -0.3], [this.muzzleL, B.handL, 0.3]] as const) {
       const hand = this.bone(name);
       if (hand) {
         m.position.copy(this.at(name)).add(new THREE.Vector3(0, -0.06, 0.06));
@@ -235,7 +290,7 @@ export class AnimatedHero {
         this.root.add(m);
       }
     }
-    this.spineBones = ['spine_01', 'spine_02', 'spine_03'].map((n) => this.bone(n)).filter((b): b is THREE.Object3D => !!b);
+    this.spineBones = B.spine.map((n) => this.bone(n)).filter((b): b is THREE.Object3D => !!b);
 
     // mulinello d'acqua (Healing Water): compare solo durante l'abilità
     this.whirl = new THREE.Group();
@@ -252,15 +307,16 @@ export class AnimatedHero {
     this.materials.push(wm);
 
     this.mixer = new THREE.AnimationMixer(model);
-    for (const [name, clip] of legsClips) this.legsActs.set(name, this.mixer.clipAction(clip));
-    for (const [name, clip] of upperClips) this.upperActs.set(name, this.mixer.clipAction(clip));
-    this.setLegs('Idle_Loop', 0);
-    this.setUpper('Idle_Loop', 0);
+    for (const [name, clip] of legsClips[kind]) this.legsActs.set(name, this.mixer.clipAction(clip));
+    for (const [name, clip] of upperClips[kind]) this.upperActs.set(name, this.mixer.clipAction(clip));
+    this.anims = HERO_ANIM[kind];
+    this.setLegs('Idle', 0);
+    this.setUpper('Idle', 0);
   }
 
   /** centro della testa nel mondo (per i colpi alla testa) */
   headPos(out: THREE.Vector3) {
-    const h = this.bone('Head');
+    const h = this.bone(B.head);
     if (!h) return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 1.65, 0));
     h.getWorldPosition(out);
     return out.add(new THREE.Vector3(0, 0.1, 0));
@@ -298,7 +354,7 @@ export class AnimatedHero {
     if (!a || (name === this.legsName && !once)) return;
     this.fade(this.curLegs, a, fade, once);
     // scatti: si parte già dalla posa in slancio
-    if (name in DASH_FROM) a.time = DASH_FROM[name];
+    if (name === this.anims.dash && this.anims.dashFrom) a.time = this.anims.dashFrom;
     this.curLegs = a;
     this.legsName = name;
   }
@@ -313,40 +369,34 @@ export class AnimatedHero {
   }
 
   playOnce(kind: Once) {
-    const clip = { shoot: 'Spell_Simple_Shoot', cast: 'Spell_Simple_Shoot', hit: Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Knockback', cheer: 'Yes' }[kind];
-    const a = this.upperActs.get(clip);
-    if (!a) return;
-    if (kind === 'hit' && this.upperOnceT > 0) return; // non interrompe un'abilità
-    this.setUpper(clip, 0.06, true);
-    const len = kind === 'cast' ? 0.55 : kind === 'shoot' ? 0.3 : 0.35;
-    a.setEffectiveTimeScale(kind === 'cast' ? 1.3 : 1.6);
-    this.upperOnceT = len;
+    // colpo subito: il busto sobbalza (ritocco a mano, senza interrompere un'abilità)
+    if (kind === 'hit') { if (this.upperOnceT <= 0) this.overlay = { kind: 'flinch', t: 0, len: 0.3 }; return; }
+    this.playAbility('base');
   }
 
   /** animazione dedicata per ogni abilità (stessa chiave dei messaggi di rete) */
   playAbility(kind: string) {
     if (kind === 'base') kind = this.look.kind === 'earth' ? 'slab' : this.look.kind === 'fire' ? 'wisp' : 'base-' + this.look.kind;
-    const spec = ABILITY_ANIM[kind];
-    if (!spec) return this.playOnce('cast');
-    this.nextAnim = spec.next ? { kind: spec.next, t: spec.len } : null;
+    const spec = this.anims.abilities[kind];
+    if (!spec) return;
     if (kind === 'slab') this.rockT = 0;
-    if (spec.overlay) this.overlay = { kind: spec.overlay, t: 0, len: spec.olen ?? spec.len };
-    // colpi alternati: una volta la destra, una volta la sinistra (specchiando il busto)
-    let clip = spec.clip;
-    if (spec.mirror) {
+    // colpi alternati: la seconda volta parte dal punto della clip in cui colpisce l'altra mano
+    let from = spec.from ?? 0;
+    if (spec.mirrorFrom !== undefined) {
       this.leftNext = !this.leftNext;
-      if (this.leftNext) clip = spec.mirror;
+      if (this.leftNext) from = spec.mirrorFrom;
     }
     if (spec.full && !this.wasDead) {
-      this.playFull(clip, spec.len, spec.scale);
-      if (spec.from) { if (this.curLegs) this.curLegs.time = spec.from; if (this.curUpper) this.curUpper.time = spec.from; }
+      this.playFull(spec.clip, spec.len, spec.scale);
+      if (this.curLegs) this.curLegs.time = from;
+      if (this.curUpper) this.curUpper.time = from;
       this.upperOnceT = spec.len;
       return;
     }
-    const a = this.upperActs.get(clip);
-    if (!a) return this.playOnce('cast');
-    this.setUpper(clip, 0.06, true);
-    if (spec.from) a.time = spec.from;
+    const a = this.upperActs.get(spec.clip);
+    if (!a) return;
+    this.setUpper(spec.clip, 0.06, true);
+    a.time = from;
     a.setEffectiveTimeScale(spec.scale);
     this.upperOnceT = spec.len;
   }
@@ -480,51 +530,12 @@ export class AnimatedHero {
     this.model.updateMatrixWorld(true);
     const q = this.root.getWorldQuaternion(new THREE.Quaternion());
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-        const up = new THREE.Vector3(0, 1, 0);
-    switch (o.kind) {
-      case 'kick': {
-        // alza il piede, lo batte a terra, poi calcia in avanti
-        const lift = bell(0, 0.35) * 0.9;
-        const kick = bell(0.45, 0.95) * 1.5;
-        this.rotWorld(this.bone('thigh_r'), right, -(lift + kick));
-        this.rotWorld(this.bone('calf_r'), right, lift * 1.3 - kick * 0.2);
-        this.rotWorld(this.bone('spine_01'), right, kick * 0.18);
-        break;
-      }
-      case 'flip':
-        this.pivot.rotation.x = -k * Math.PI * 2;
-        break;
-      case 'clap': {
-        // braccia in avanti che si chiudono al centro
-        const c = bell(0, 1);
-        for (const [side, s] of [['l', 1], ['r', -1]] as const) {
-          this.rotWorld(this.bone(`upperarm_${side}`), right, -c * 1.35);
-          this.rotWorld(this.bone(`upperarm_${side}`), up, -s * c * 0.45);
-        }
-        break;
-      }
-      case 'reach': {
-        // braccia tese in avanti (lanciafiamme, corrente d'aria)
-        const c = Math.min(1, k * 6) * (k > 0.8 && o.len > 0.4 ? 1 - (k - 0.8) / 0.2 : 1);
-        for (const [side, s] of [['l', 1], ['r', -1]] as const) {
-          this.rotWorld(this.bone(`upperarm_${side}`), right, -c * 1.45);
-          this.rotWorld(this.bone(`upperarm_${side}`), up, -s * c * 0.3);
-        }
-        break;
-      }
-      case 'raise': {
-        // braccio destro alzato verso il cielo
-        const c = Math.min(1, k * 4) * Math.min(1, (1 - k) * 4);
-        this.rotWorld(this.bone('upperarm_r'), right, -c * 2.7);
-        break;
-      }
-      case 'charge': {
-        // mano destra portata indietro mentre carica
-        const c = Math.min(1, k * 3);
-        this.rotWorld(this.bone('upperarm_r'), right, c * 0.8);
-        this.rotWorld(this.bone('spine_02'), up, -c * 0.3);
-        break;
-      }
+    if (o.kind === 'flinch') {
+      // sobbalzo all'indietro del busto e della testa
+      const c = bell(0, 1);
+      this.rotWorld(this.bone(B.spine[1]), right, -c * 0.18);
+      this.rotWorld(this.bone(B.spine[2]), right, -c * 0.12);
+      this.rotWorld(this.bone(B.head), right, -c * 0.15);
     }
     if (k >= 1) this.overlay = null;
   }
@@ -535,22 +546,29 @@ export class AnimatedHero {
     if (dead) {
       if (!this.wasDead) {
         this.wasDead = true;
-        this.setLegs('Death01', 0.1, true);
-        this.setUpper('Death01', 0.1, true);
+        this.setLegs('Rest', 0.2);
+        this.setUpper('Rest', 0.2);
         this.model.rotation.y = 0;
         this.pivot.rotation.set(0, 0, 0);
         this.turn = 0;
         this.overlay = null;
-        this.nextAnim = null;
         this.rockT = -1;
         if (this.heldRock) this.heldRock.visible = false;
       }
+      // cade all'indietro e resta a terra
+      this.fall = Math.min(1, this.fall + dt * 2.5);
+      const e = 1 - (1 - this.fall) * (1 - this.fall);
+      this.pivot.rotation.x = -e * 1.45;
+      this.pivot.position.y = 1 - e * 0.78;
       this.restorePose();
       this.mixer.update(dt);
       return;
     }
     if (this.wasDead) {
       this.wasDead = false;
+      this.fall = 0;
+      this.pivot.position.y = 1;
+      this.pivot.rotation.x = 0;
       this.legsName = '';
       this.upperName = '';
       this.fullOnceT = 0;
@@ -558,11 +576,6 @@ export class AnimatedHero {
     }
     this.fullOnceT -= dt;
     this.upperOnceT -= dt;
-    if (this.nextAnim && (this.nextAnim.t -= dt) <= 0) {
-      const k = this.nextAnim.kind;
-      this.nextAnim = null;
-      this.playAbility(k);
-    }
 
     // inclinazione durante gli scatti, nella direzione del movimento
     const leaning = /[rbsm]/.test(this.status);
@@ -575,21 +588,18 @@ export class AnimatedHero {
     // le gambe ruotano verso la direzione di corsa, il busto resta verso il mirino
     let targetTurn = 0;
     if (this.fullOnceT <= 0) {
-      let legs = 'Idle_Loop';
+      let legs = 'Idle';
       let scale = 1;
-      if (this.status.includes('s')) legs = 'Shield_Dash';
-      else if (this.status.includes('r')) legs = 'Sword_Dash';
-      else if (this.status.includes('b')) legs = 'NinjaJump_Idle_Loop';
-      else if (leaning) legs = 'Jump_Loop';
-      else if (!grounded) legs = 'Jump_Loop';
+      if (/[rbs]/.test(this.status) && this.anims.dash) legs = this.anims.dash;
+      else if (leaning || !grounded) legs = 'Air';
       else if (speed > 0.6) {
         if (fwd < -0.5) {
-          legs = 'Walk_Loop';
-          scale = -1.5;
+          legs = 'Walking';
+          scale = -1.4;
           targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, -fwd), -0.7, 0.7);
         } else {
-          legs = speed > 7.9 ? 'Sprint_Loop' : 'Jog_Fwd_Loop';
-          scale = THREE.MathUtils.clamp(speed / (legs === 'Sprint_Loop' ? 9 : 6.5), 0.7, 1.4);
+          legs = speed > 2.5 ? 'Running' : 'Walking';
+          scale = legs === 'Running' ? THREE.MathUtils.clamp(speed / 6.5, 0.75, 1.4) : 1;
           targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, Math.max(fwd, 0.01)), -0.85, 0.85);
         }
       }
@@ -597,8 +607,9 @@ export class AnimatedHero {
       this.curLegs?.setEffectiveTimeScale(scale);
 
       if (this.upperOnceT <= 0) {
-        if (aiming > 0.5) { this.setUpper('Spell_Simple_Idle_Loop', 0.12); this.curUpper?.setEffectiveTimeScale(1); }
-        else { this.setUpper(legs, 0.25, false, true); this.curUpper?.setEffectiveTimeScale(scale); }
+        void aiming;
+        this.setUpper(legs, 0.25, false, true);
+        this.curUpper?.setEffectiveTimeScale(scale);
       }
     }
     this.turn += (targetTurn - this.turn) * Math.min(1, dt * 7);

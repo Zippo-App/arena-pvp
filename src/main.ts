@@ -1197,7 +1197,7 @@ function frame(time?: number) {
     updateFlame(dt, input.locked && input.down('Mouse2') && !intermission);
     player.update(dt, input, tpc.yaw, tpc.pitch, arena.colliders);
     updateMeteor(dt);
-    if (player.body.pos.y < -20) player.body.pos.copy(arena.spawns[0]);
+    if (player.body.pos.y < -20) player.teleport(player.body.safe ?? arena.spawns[0]);
     tpc.update(player.body.pos, arena.solids);
 
     // conto alla rovescia del round

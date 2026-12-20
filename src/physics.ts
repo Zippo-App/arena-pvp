@@ -11,6 +11,8 @@ export interface Body {
   grounded: boolean;
   /** posizione prima dell'ultimo spostamento (serve per scivolare lungo le rocce) */
   prev?: THREE.Vector3;
+  /** ultimo punto a terra fuori dalla roccia (ci si torna se si finisce dentro un ostacolo) */
+  safe?: THREE.Vector3;
 }
 
 let terrain: Terrain | null = null;
@@ -28,12 +30,26 @@ export function collide(body: Body, boxes: THREE.Box3[]) {
 
   const t = terrain;
   if (t) {
-    // pareti di roccia: si scivola lungo l'asse libero
     const prev = body.prev;
-    if (prev && t.blockedDisc(pos.x, pos.z, pos.y, h, r) && !t.blockedDisc(prev.x, prev.z, pos.y, h, r)) {
-      if (!t.blockedDisc(pos.x, prev.z, pos.y, h, r)) pos.z = prev.z;
-      else if (!t.blockedDisc(prev.x, pos.z, pos.y, h, r)) pos.x = prev.x;
-      else { pos.x = prev.x; pos.z = prev.z; }
+    if (prev) {
+      // a piccoli passi da prima a dopo: anche gli scatti veloci si fermano contro rocce sottili
+      const dx = pos.x - prev.x, dz = pos.z - prev.z;
+      const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
+      let x = prev.x, z = prev.z;
+      const y = Math.max(pos.y, prev.y);
+      const free = (px: number, pz: number) => !t.blockedDisc(px, pz, y, h, r);
+      if (free(x, z)) {
+        for (let i = 1; i <= n; i++) {
+          const nx = prev.x + (dx * i) / n, nz = prev.z + (dz * i) / n;
+          // pareti di roccia: si scivola lungo l'asse libero
+          if (free(nx, nz)) { x = nx; z = nz; }
+          else if (free(nx, z)) x = nx;
+          else if (free(x, nz)) z = nz;
+          else break;
+        }
+        pos.x = x;
+        pos.z = z;
+      }
     }
     // si cerca il suolo partendo dalla quota più alta tra prima e dopo il passo: a velocità alte non si attraversa il terreno
     const g = t.ground(pos.x, pos.z, Math.max(pos.y, prev ? prev.y : pos.y));
@@ -45,6 +61,11 @@ export function collide(body: Body, boxes: THREE.Box3[]) {
         body.grounded = true;
       }
     }
+    // dentro la roccia, senza terreno sotto i piedi o fuori dall'arena: si torna all'ultimo punto sicuro
+    const lost = g === null || t.blockedDisc(pos.x, pos.z, pos.y, h, r * 0.5);
+    if (lost) {
+      if (body.safe) { pos.copy(body.safe); vel.set(0, Math.min(vel.y, 0), 0); body.grounded = true; }
+    } else if (body.grounded) (body.safe ??= new THREE.Vector3()).copy(pos);
   } else if (pos.y <= 0) { pos.y = 0; if (vel.y < 0) vel.y = 0; body.grounded = true; }
 
   for (const b of boxes) {
