@@ -1,0 +1,21 @@
+{
+  "name": "arena-pvp",
+  "version": "1.0.0",
+  "description": "Gioco web 3D PVP in terza persona tra amici",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  },
+  "private": true,
+  "type": "module"
+}

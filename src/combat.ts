@@ -1,0 +1,139 @@
+import * as THREE from 'three';
+import { part, toon } from './toon';
+import { PALETTE } from './arena';
+import { Effects } from './fx';
+
+/** Manichino da allenamento: bersaglio con vita che si rialza dopo qualche secondo. */
+export class Dummy {
+  root = new THREE.Group();
+  hitbox: THREE.Mesh;
+  hp = 150;
+  readonly maxHp = 150;
+  private bar: THREE.Mesh;
+  private barBg: THREE.Mesh;
+  private dead = 0;
+  private flash = 0;
+  private body: THREE.Mesh;
+  private t = Math.random() * 10;
+
+  constructor(public home: THREE.Vector3, public moves = 0) {
+    const post = part(new THREE.CylinderGeometry(0.08, 0.08, 1.0, 8), PALETTE.woodDark, 0.02);
+    post.position.y = 0.5;
+    this.body = part(new THREE.CapsuleGeometry(0.38, 0.6, 6, 12), 0xd8b77a);
+    this.body.position.y = 1.35;
+    const head = part(new THREE.SphereGeometry(0.26, 12, 10), 0xd8b77a);
+    head.position.y = 2.05;
+    const target = new THREE.Mesh(new THREE.CircleGeometry(0.2, 20), toon(0xc8432f));
+    target.position.set(0, 1.4, 0.34);
+    const beam = part(new THREE.BoxGeometry(1.3, 0.12, 0.12), PALETTE.woodDark, 0.02);
+    beam.position.y = 1.55;
+    this.root.add(post, this.body, head, target, beam);
+
+    // hitbox invisibile, più semplice da colpire con i raggi
+    this.hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 2.3, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    this.hitbox.position.y = 1.15;
+    this.hitbox.userData.dummy = this;
+    this.root.add(this.hitbox);
+
+    this.barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.12), new THREE.MeshBasicMaterial({ color: 0x1b1418, depthTest: false }));
+    this.bar = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.08), new THREE.MeshBasicMaterial({ color: 0xff6a4a, depthTest: false }));
+    this.barBg.position.y = this.bar.position.y = 2.6;
+    this.barBg.renderOrder = 10; this.bar.renderOrder = 11;
+    this.root.add(this.barBg, this.bar);
+    this.root.position.copy(home);
+  }
+
+  get alive() { return this.dead <= 0; }
+
+  damage(n: number) {
+    if (!this.alive) return false;
+    this.hp = Math.max(0, this.hp - n);
+    this.flash = 0.1;
+    if (this.hp === 0) this.dead = 3;
+    return this.hp === 0;
+  }
+
+  update(dt: number, cam: THREE.Camera) {
+    this.t += dt;
+    if (this.moves) this.root.position.x = this.home.x + Math.sin(this.t * 0.9) * this.moves;
+
+    if (this.dead > 0) {
+      this.dead -= dt;
+      this.root.rotation.x = Math.min(this.root.rotation.x + dt * 6, Math.PI / 2);
+      if (this.dead <= 0) { this.hp = this.maxHp; this.root.rotation.x = 0; }
+    }
+    const mat = this.body.material as THREE.MeshToonMaterial;
+    this.flash -= dt;
+    mat.emissive.setHex(this.flash > 0 ? 0xffffff : 0x000000);
+
+    const k = this.hp / this.maxHp;
+    this.bar.scale.x = Math.max(k, 0.001);
+    this.bar.position.x = -(1 - k) * 0.48;
+    this.bar.visible = this.barBg.visible = this.alive;
+    // le barre guardano sempre la telecamera
+    const q = this.root.quaternion.clone().invert().multiply(cam.quaternion);
+    this.barBg.quaternion.copy(q);
+    this.bar.quaternion.copy(q);
+  }
+}
+
+interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number }
+
+export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean }
+
+/** Colpi a proiettile per l'attacco base. */
+export class Projectiles {
+  private list: Projectile[] = [];
+  private ray = new THREE.Raycaster();
+  private geo = new THREE.SphereGeometry(0.14, 10, 8);
+  private mat: THREE.MeshBasicMaterial;
+  speed = 60;
+  damage = 25;
+
+  constructor(private scene: THREE.Scene, private fx: Effects, public color = PALETTE.teal) {
+    this.mat = new THREE.MeshBasicMaterial({ color });
+  }
+
+  fire(from: THREE.Vector3, to: THREE.Vector3) {
+    const mesh = new THREE.Mesh(this.geo, this.mat);
+    mesh.position.copy(from);
+    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: this.color, transparent: true, opacity: 0.35 }));
+    glow.scale.setScalar(1.9);
+    mesh.add(glow);
+    this.scene.add(mesh);
+    this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2 });
+  }
+
+  update(dt: number, solids: THREE.Object3D[], targets: THREE.Object3D[], onHit: (e: HitEvent) => void) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i];
+      const step = this.speed * dt;
+      this.ray.set(p.mesh.position, p.dir);
+      this.ray.far = step;
+      const hit = this.ray.intersectObjects([...solids, ...targets], false)[0];
+      p.life -= dt;
+      if (hit) {
+        const dummy = hit.object.userData.dummy as Dummy | undefined;
+        if (dummy && dummy.alive) {
+          const kill = dummy.damage(this.damage);
+          onHit({ point: hit.point.clone(), damage: this.damage, kill });
+          this.fx.impact(hit.point, 0xffd26a, 12);
+        } else {
+          this.fx.impact(hit.point, this.color, 8);
+        }
+        this.remove(i);
+      } else if (p.life <= 0) {
+        this.remove(i);
+      } else {
+        p.mesh.position.addScaledVector(p.dir, step);
+      }
+    }
+  }
+
+  private remove(i: number) {
+    const p = this.list[i];
+    this.scene.remove(p.mesh);
+    ((p.mesh.children[0] as THREE.Mesh).material as THREE.Material).dispose();
+    this.list.splice(i, 1);
+  }
+}

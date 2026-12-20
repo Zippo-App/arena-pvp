@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arena PVP</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div id="crosshair"><span></span><span></span><span></span><span></span></div>
+      <div id="hitmarker"></div>
+      <div id="bottom-left">
+        <div class="hp-label">VITA</div>
+        <div id="hp-bar"><div id="hp-fill"></div></div>
+        <div id="hp-text">200 / 200</div>
+      </div>
+      <div id="bottom-right">
+        <div class="slot" id="slot-dodge"><div class="cd"></div><b>SHIFT</b><small>Schivata</small></div>
+      </div>
+      <div id="damage-layer"></div>
+    </div>
+
+    <div id="overlay">
+      <div class="panel">
+        <h1>ARENA PVP</h1>
+        <p class="sub">Prototipo · passo 1</p>
+        <button id="play">Clicca per giocare</button>
+        <ul class="keys">
+          <li><b>WASD</b> muoviti</li>
+          <li><b>Mouse</b> mira</li>
+          <li><b>Clic sinistro</b> spara</li>
+          <li><b>Spazio</b> salta</li>
+          <li><b>Shift</b> schivata</li>
+          <li><b>Esc</b> pausa</li>
+        </ul>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
