@@ -66,6 +66,41 @@ type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
 
 interface Particle { m: THREE.Mesh; life: number; max: number; v: THREE.Vector3 }
 
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; start?: number };
+/** quale animazione usa ogni abilità: "full" muove tutto il corpo, altrimenti solo busto e braccia */
+const ABILITY_ANIM: Record<string, AnimSpec> = {
+  // terra
+  slam: { clip: 'Sword_Attack', len: 0.6, scale: 1.7, full: true },
+  wall: { clip: 'Push_Loop', len: 0.65, scale: 1.3 },
+  stoneskin: { clip: 'Crouch_Idle_Loop', len: 0.55, scale: 1, full: true },
+  rockfall: { clip: 'Spell_Simple_Enter', len: 0.9, scale: 1.1 },
+  // fuoco
+  wings: { clip: 'Jump_Start', len: 0.35, scale: 1.4, full: true },
+  fireball: { clip: 'Punch_Cross', len: 0.45, scale: 1.5 },
+  flame: { clip: 'Push_Loop', len: 1.1, scale: 0.9 },
+  nova: { clip: 'Dance_Loop', len: 0.9, scale: 1.6 },
+  // aria
+  gust: { clip: 'Punch_Jab', len: 0.4, scale: 1.6 },
+  blade: { clip: 'Sword_Attack', len: 0.5, scale: 1.9 },
+  blink: { clip: 'Roll', len: 0.35, scale: 2.4, full: true },
+  tornado: { clip: 'Spell_Simple_Enter', len: 0.9, scale: 1.3 },
+  // acqua
+  heal: { clip: 'Idle_Torch_Loop', len: 0.8, scale: 1 },
+  wave: { clip: 'Push_Loop', len: 0.6, scale: 1.6 },
+  puddle: { clip: 'PickUp_Table', len: 0.6, scale: 1.7, full: true },
+  tsunami: { clip: 'Spell_Simple_Enter', len: 1.0, scale: 0.9 },
+  // fulmine
+  chain: { clip: 'Spell_Simple_Shoot', len: 0.45, scale: 1.4 },
+  zap: { clip: 'Punch_Cross', len: 0.4, scale: 1.7, full: true },
+  static: { clip: 'Interact', len: 0.6, scale: 1.5 },
+  storm: { clip: 'Spell_Simple_Enter', len: 1.0, scale: 1.0 },
+  // ombra
+  veil: { clip: 'Crouch_Idle_Loop', len: 0.5, scale: 1, full: true },
+  backstab: { clip: 'Sword_Attack', len: 0.55, scale: 1.9, full: true },
+  recall: { clip: 'Roll', len: 0.45, scale: 1.9, full: true },
+  night: { clip: 'Spell_Simple_Enter', len: 1.0, scale: 0.8 },
+};
+
 export class AnimatedHero {
   root = new THREE.Group();
   muzzle = new THREE.Object3D();
@@ -394,6 +429,24 @@ export class AnimatedHero {
     const len = kind === 'cast' ? 0.55 : kind === 'shoot' ? 0.3 : 0.45;
     a.setEffectiveTimeScale(kind === 'cast' ? 1.3 : 1.6);
     this.upperOnceT = len;
+  }
+
+  /** animazione dedicata per ogni abilità (stessa chiave dei messaggi di rete) */
+  playAbility(kind: string) {
+    const spec = ABILITY_ANIM[kind];
+    if (!spec) return this.playOnce('cast');
+    if (spec.full && !this.wasDead) {
+      this.playFull(spec.clip, spec.len, spec.scale);
+      if (spec.start) { this.curLegs!.time = spec.start; this.curUpper!.time = spec.start; }
+      this.upperOnceT = spec.len;
+      return;
+    }
+    const a = this.upperActs.get(spec.clip);
+    if (!a) return this.playOnce('cast');
+    this.setUpper(spec.clip, 0.06, true);
+    a.setEffectiveTimeScale(spec.scale);
+    if (spec.start) a.time = spec.start;
+    this.upperOnceT = spec.len;
   }
 
   private playFull(clip: string, len: number, scale = 1) {

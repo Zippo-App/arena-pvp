@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Effects, Tweens, explosion, shockwave, warning } from './fx';
+import { Effects, Tweens, explosion, shockwave, warning, type Element } from './fx';
 import { part } from './toon';
 import { PALETTE, type Arena } from './arena';
 
@@ -114,6 +114,25 @@ export class Abilities {
     });
   }
 
+  /** anello di particelle che si allarga a terra */
+  private ring(p: THREE.Vector3, el: Element, n: number, speed: number, y = 0.2) {
+    const dust = el === 'earth' ? 0xd8c49a : el === 'fire' ? 0x6a5048 : el === 'water' ? 0xeaf8ff : el === 'shadow' ? 0x2a1838 : 0xffffff;
+    const glow = ({ earth: 0x9cff6a, fire: 0xffa040, air: 0xc8f4ff, water: 0x7fd4ff, lightning: 0xfff06a, shadow: 0xb57aff } as Record<Element, number>)[el];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+      const v = new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).multiplyScalar(speed * (0.8 + Math.random() * 0.4));
+      const at = p.clone().setY(p.y + y);
+      this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: v, life: [0.6, 0.9], size: [0.7, 1], grow: 2, color: dust, alpha: el === 'shadow' ? 0.6 : 0.45, drag: 3 });
+      if (i % 2 === 0) this.fx.emit({ pool: 'glow', count: 1, pos: at, vel: v.multiplyScalar(1.2), life: [0.3, 0.5], size: [0.3, 0.45], color: glow, drag: 3 });
+    }
+  }
+
+  /** scia di particelle lungo un segmento (teletrasporti, scatti) */
+  private streak(a: THREE.Vector3, b: THREE.Vector3, el: Element) {
+    const n = Math.ceil(a.distanceTo(b) * 3);
+    for (let i = 0; i <= n; i++) this.fx.trail(el, a.clone().lerp(b, i / n), b.clone().sub(a).normalize(), 0.35, 0.05);
+  }
+
   /** riproduce un'abilità; owned = lanciata da noi (allora applica i danni) */
   play(m: AbilityMsg, owned: boolean) {
     const p = new THREE.Vector3(...m.p);
@@ -123,21 +142,40 @@ export class Abilities {
         const A = ABILITY.slam;
         shockwave(this.scene, this.tw, p, A.radius, 0x7be05a);
         shockwave(this.scene, this.tw, p, A.radius * 0.7, PALETTE.sand, 0.35);
-        this.fx.impact(p.clone().setY(p.y + 0.2), PALETTE.stoneDark, 20);
+        this.fx.burst('earth', p.clone().setY(p.y + 0.3), 2.2);
+        this.ring(p, 'earth', 28, 11);
+        this.fx.flash(p.clone().setY(p.y + 1), 0x9cff6a, 30, 0.3);
+        this.fx.shake(0.45, p);
+        // spuntoni di roccia che escono dal terreno
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const spike = part(new THREE.ConeGeometry(0.45, 1.6, 5), PALETTE.stoneDark, 0.04);
+          const r = 2.2 + Math.random() * 1.5;
+          spike.position.set(p.x + Math.cos(a) * r, p.y - 1, p.z + Math.sin(a) * r);
+          spike.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4);
+          this.scene.add(spike);
+          this.tw.add(0.7, (k) => (spike.position.y = p.y - 0.9 + Math.sin(Math.min(1, k * 2.2) * Math.PI) * 1.3 - (k > 0.5 ? (k - 0.5) * 2 : 0)), () => { this.scene.remove(spike); });
+        }
         if (owned) this.aoe(p, A.radius, A.damage, A.push, A.lift);
         return;
       }
       case 'rockfall': return this.rockfall(p, owned);
       case 'wings': {
         shockwave(this.scene, this.tw, p, 2.5, 0xff8a3c, 0.3);
-        this.fx.impact(p, 0xff5a2a, 18);
-        this.fx.impact(p, 0xffd26a, 10);
+        this.fx.burst('fire', p.clone().setY(p.y + 0.3), 1.8);
+        this.ring(p, 'fire', 20, 8);
+        this.fx.flash(p.clone().setY(p.y + 1), 0xff8a3c, 35, 0.35);
+        // getto di fiamme verso il basso mentre sale
+        this.tw.add(0.5, () => this.fx.emit({ pool: 'glow', count: 4, pos: p.clone().setY(p.y + 1 + 0), spread: 0.4, dir: new THREE.Vector3(0, -1, 0), cone: 0.4, speed: [4, 8], life: [0.25, 0.45], size: [0.7, 1.1], grow: 0.2, color: 0xffd26a, color2: 0xff3a10 }));
+        this.fx.shake(0.2, p);
         return;
       }
       case 'nova': return this.nova(p, owned);
       case 'stoneskin': {
         shockwave(this.scene, this.tw, p, 2.2, 0x7be05a, 0.35);
         this.fx.impact(p.clone().setY(p.y + 1), PALETTE.stoneDark, 22);
+        this.fx.emit({ pool: 'glow', count: 30, pos: p.clone().setY(p.y + 0.3), spread: 0.9, speed: [1, 3], up: 1, life: [0.6, 1.1], size: [0.2, 0.35], color: 0x9cff6a, gravity: -2, drag: 1 });
+        this.fx.flash(p.clone().setY(p.y + 1.2), 0x7be05a, 20, 0.4);
         return;
       }
       case 'flame': return this.flame(p, m.y ?? 0, owned);
@@ -145,15 +183,21 @@ export class Abilities {
       case 'blink': {
         const to = new THREE.Vector3(...(m.t ?? m.p));
         for (const q of [p, to]) {
-          this.fx.impact(q.clone().setY(q.y + 1), 0x8ee8ff, 16);
+          this.fx.burst('air', q.clone().setY(q.y + 1), 1.5);
           shockwave(this.scene, this.tw, q, 1.8, 0xc8f4ff, 0.3);
         }
+        this.streak(p.clone().setY(p.y + 1), to.clone().setY(to.y + 1), 'air');
         return;
       }
       case 'tornado': return this.tornado(p, owned);
       case 'heal': {
-        this.fx.impact(p.clone().setY(p.y + 1), 0x4fc3ff, 20);
-        this.fx.impact(p.clone().setY(p.y + 1.5), 0x9cff9c, 12);
+        this.fx.burst('water', p.clone().setY(p.y + 1), 1.2);
+        // bollicine e scintille verdi che salgono intorno al corpo
+        this.tw.add(0.8, () => {
+          this.fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.2), spread: 0.9, speed: [1.5, 3], up: 1, life: [0.6, 1.0], size: [0.18, 0.3], color: 0x9cff9c, color2: 0x4fc3ff, gravity: -1.5, drag: 1 });
+          this.fx.emit({ pool: 'solid', count: 1, pos: p.clone().setY(p.y + 0.3), spread: 0.8, speed: [1, 2], up: 1, life: [0.5, 0.9], size: [0.12, 0.2], color: 0x9fe2ff, gravity: -2 });
+        });
+        this.fx.flash(p.clone().setY(p.y + 1.2), 0x4fc3ff, 22, 0.5);
         shockwave(this.scene, this.tw, p, 2, 0x4fc3ff, 0.4);
         return;
       }
@@ -166,6 +210,7 @@ export class Abilities {
       case 'tsunami': {
         const A = ABILITY.tsunami;
         this.waveFx(p, m.y ?? 0, A.length, A.width, A.time, 4);
+        this.fx.shake(0.4, p);
         if (owned) this.tw.add(0.35, () => {}, () => this.rect(p, m.y ?? 0, A.length, A.width, A.damage, A.push, A.slow));
         return;
       }
@@ -176,7 +221,9 @@ export class Abilities {
         for (const q of m.pts ?? []) {
           const to = new THREE.Vector3(...q);
           this.bolt(from, to, 0xfff06a);
-          this.fx.impact(to, 0xfff06a, 10);
+          this.bolt(from, to, 0xffffff, 0.12);
+          this.fx.burst('lightning', to, 1);
+          this.fx.flash(to, 0xfff06a, 18, 0.15);
           from = to;
         }
         return;
@@ -185,7 +232,10 @@ export class Abilities {
         const to = new THREE.Vector3(...(m.t ?? m.p));
         this.bolt(p.clone().setY(p.y + 1), to.clone().setY(to.y + 1), 0xfff06a);
         this.bolt(p.clone().setY(p.y + 0.5), to.clone().setY(to.y + 1.4), 0xffffff);
-        this.fx.impact(to.clone().setY(to.y + 1), 0xfff06a, 14);
+        this.fx.burst('lightning', to.clone().setY(to.y + 1), 1.4);
+        this.fx.burst('lightning', p.clone().setY(p.y + 1), 0.8);
+        this.streak(p.clone().setY(p.y + 1), to.clone().setY(to.y + 1), 'lightning');
+        this.fx.flash(to.clone().setY(to.y + 1), 0xfff06a, 25, 0.2);
         if (owned) {
           const d = to.clone().sub(p);
           this.rect(p, Math.atan2(-d.x, -d.z), d.length() + 1, ABILITY.zap.width, ABILITY.zap.damage, 3);
@@ -201,7 +251,9 @@ export class Abilities {
             this.tw.add(A.warn, () => {}, () => {
               this.bolt(at.clone().setY(at.y + 30), at, 0xffffff, 0.3);
               this.bolt(at.clone().setY(at.y + 30), at, 0xfff06a, 0.3);
-              explosion(this.scene, this.tw, this.fx, at.clone().setY(at.y + 0.5), A.radius, 0xfff06a);
+              this.bolt(at.clone().setY(at.y + 30).add(new THREE.Vector3(1.5, 0, 0)), at, 0xffffff, 0.2);
+              explosion(this.scene, this.tw, this.fx, at.clone().setY(at.y + 0.5), A.radius, 0xfff06a, 'lightning');
+              this.ring(at, 'lightning', 16, 9);
               if (owned) this.aoe(at, A.radius, A.damage, 3, 6);
             });
           });
@@ -211,10 +263,11 @@ export class Abilities {
       case 'veil': case 'recall': case 'backstab': {
         const to = new THREE.Vector3(...(m.t ?? m.p));
         for (const q of m.k === 'veil' ? [p] : [p, to]) {
-          this.fx.impact(q.clone().setY(q.y + 1), 0xb57aff, 16);
-          this.fx.impact(q.clone().setY(q.y + 1), 0x1a1424, 12);
+          this.fx.burst('shadow', q.clone().setY(q.y + 1), 1.6);
           shockwave(this.scene, this.tw, q, 1.8, 0xb57aff, 0.3);
         }
+        if (m.k !== 'veil') this.streak(p.clone().setY(p.y + 1), to.clone().setY(to.y + 1), 'shadow');
+        if (m.k === 'backstab') { this.fx.flash(to.clone().setY(to.y + 1), 0xb57aff, 25, 0.25); this.fx.shake(0.2, to); }
         return;
       }
       case 'night': return this.night(p, owned);
@@ -237,6 +290,8 @@ export class Abilities {
     const entry = { box, mesh };
     this.walls.push(entry);
     this.fx.impact(p, PALETTE.stoneDark, 16);
+    this.fx.burst('earth', p.clone().setY(p.y + 0.3), 1.5);
+    this.fx.shake(0.15, p);
     shockwave(this.scene, this.tw, p, 3, PALETTE.sand, 0.3);
     this.tw.add(0.25, (k) => (mesh.position.y = p.y - A.h / 2 + A.h * k));
     this.tw.add(A.duration, () => {}, () => {
@@ -259,8 +314,12 @@ export class Abilities {
     this.tw.add(A.delay, (k) => {
       rock.position.set(p.x, p.y + 2 + 28 * (1 - k * k), p.z);
       rock.rotation.set(k * 4, k * 3, 0);
+      this.fx.trail('earth', rock.position, new THREE.Vector3(0, -1, 0), 1.2, 1 / 60);
+      this.fx.trail('fire', rock.position.clone().setY(rock.position.y - 1.5), new THREE.Vector3(0, -1, 0), 0.5 * k, 1 / 60);
     }, () => {
-      explosion(this.scene, this.tw, this.fx, p.clone().setY(p.y + 1), A.radius, 0xb59a74);
+      explosion(this.scene, this.tw, this.fx, p.clone().setY(p.y + 1), A.radius, 0xb59a74, 'earth');
+      this.ring(p, 'earth', 36, 14);
+      this.fx.shake(0.8, p);
       shockwave(this.scene, this.tw, p, A.radius + 2, 0x7be05a, 0.5);
       if (owned) this.aoe(p, A.radius, A.damage, 7, 10);
       this.tw.add(0.6, (k) => rock.scale.setScalar(1 - k), () => this.scene.remove(rock));
@@ -279,9 +338,15 @@ export class Abilities {
     this.tw.add(A.delay, (k) => {
       core.scale.setScalar(0.25 + k * 0.6);
       halo.scale.setScalar(1.5 + Math.sin(k * 30) * 0.2);
+      // la palla risucchia braci e si scalda
+      const from = c.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(4));
+      this.fx.emit({ pool: 'glow', count: 3, pos: from, vel: c.clone().sub(from).multiplyScalar(2.2), life: [0.35, 0.45], size: [0.25, 0.4], color: 0xffd26a, color2: 0xff5a2a });
+      this.fx.flash(c, 0xff8a3c, 10 + k * 25, 0.05);
     }, () => {
       this.scene.remove(core);
-      explosion(this.scene, this.tw, this.fx, c, A.radius, 0xff7a2a);
+      explosion(this.scene, this.tw, this.fx, c, A.radius, 0xff7a2a, 'fire');
+      this.ring(p, 'fire', 36, 15);
+      this.fx.shake(0.8, c);
       shockwave(this.scene, this.tw, p, A.radius + 2, 0xffd26a, 0.5);
       if (owned) this.aoe(c, A.radius + 1, A.damage, 10, 9);
     });
@@ -291,14 +356,13 @@ export class Abilities {
     const A = ABILITY.flame;
     const f = fwdOf(yaw);
     const o = p.clone().setY(p.y + 1.2);
-    for (let i = 0; i < 4; i++) {
-      this.tw.add(0.06 * i + 0.001, () => {}, () => {
-        for (let j = 1; j <= 4; j++) {
-          const side = new THREE.Vector3(-f.z, 0, f.x).multiplyScalar((Math.random() - 0.5) * j * 1.2);
-          this.fx.impact(o.clone().addScaledVector(f, j * A.range / 4).add(side), j < 3 ? 0xffd26a : 0xff5a2a, 4);
-        }
-      });
-    }
+    const muzzle = o.clone().addScaledVector(f, 0.8);
+    // getto di fuoco a cono che dura un attimo
+    this.tw.add(0.45, () => {
+      this.fx.emit({ pool: 'glow', count: 4, pos: muzzle, spread: 0.15, dir: f, cone: A.angle * 0.75, speed: [11, 15], life: [0.35, 0.5], size: [0.35, 0.55], grow: 3, color: 0xffc860, color2: 0xe02a08, alpha: 0.8, drag: 1.5, gravity: -2 });
+      this.fx.emit({ pool: 'smoke', count: 1, pos: muzzle.clone().addScaledVector(f, 3), dir: f, cone: A.angle, speed: [5, 8], life: [0.6, 0.9], size: [0.8, 1.2], grow: 2.5, color: 0x4a3a36, color2: 0x9a908a, alpha: 0.4, gravity: -2, drag: 1.5 });
+    });
+    this.fx.flash(muzzle.clone().addScaledVector(f, 2), 0xff8a3c, 30, 0.5);
     if (owned) this.cone(p, yaw, A.range, A.angle, A.damage, 4, 2);
   }
 
@@ -313,7 +377,9 @@ export class Abilities {
       arc.scale.setScalar(1 + k * A.range);
       (arc.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - k);
     }, () => this.scene.remove(arc));
-    this.fx.impact(p.clone().setY(p.y + 1).addScaledVector(f, 2), 0xffffff, 12);
+    const o = p.clone().setY(p.y + 1.1).addScaledVector(f, 0.8);
+    this.fx.emit({ pool: 'glow', count: 40, pos: o, spread: 0.3, dir: f, cone: A.angle, speed: [14, 22], life: [0.25, 0.4], size: [0.25, 0.4], grow: 0, color: 0xffffff, color2: 0x8ee8ff, drag: 3 });
+    this.fx.emit({ pool: 'smoke', count: 14, pos: o, spread: 0.3, dir: f, cone: A.angle, speed: [8, 14], life: [0.4, 0.6], size: [0.8, 1.2], grow: 2.5, color: 0xffffff, alpha: 0.35, drag: 3 });
     if (owned) this.cone(p, yaw, A.range, A.angle, A.damage, A.push, A.lift);
   }
 
@@ -334,7 +400,12 @@ export class Abilities {
       g.children.forEach((c, i) => (c.rotation.y = -k * 20 * (i + 1)));
       const sc = k < 0.1 ? k * 10 : k > 0.9 ? (1 - k) * 10 : 1;
       g.scale.set(sc, 1, sc);
-      if (Math.random() < 0.3) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 6, (Math.random() - 0.5) * 6)), 0xffffff, 2);
+      for (let i = 0; i < 3; i++) {
+        const a = Math.random() * Math.PI * 2, h = Math.random() * 8, r = (0.8 + h * 0.45) * sc;
+        const at = new THREE.Vector3(p.x + Math.cos(a) * r, p.y + h, p.z + Math.sin(a) * r);
+        const tang = new THREE.Vector3(-Math.sin(a), 0.6, Math.cos(a)).multiplyScalar(9);
+        this.fx.emit({ pool: i ? 'glow' : 'smoke', count: 1, pos: at, vel: tang, life: [0.3, 0.5], size: i ? [0.25, 0.4] : [0.8, 1.2], grow: i ? 0 : 1.8, color: i ? 0xe8fbff : 0xd8c49a, alpha: i ? 0.8 : 0.45, drag: 1 });
+      }
     }, () => this.scene.remove(g));
     this.ticking(A.duration, A.tick, owned, () => this.aoe(p.clone().setY(p.y + 1), A.radius, A.damage, -3, A.lift));
   }
@@ -347,7 +418,13 @@ export class Abilities {
     this.tw.add(A.duration, (k) => {
       m.scale.setScalar(Math.min(1, k * 8));
       (m.material as THREE.MeshBasicMaterial).opacity = 0.55 * (k > 0.85 ? (1 - k) / 0.15 : 1);
-      if (Math.random() < 0.15) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0.2, (Math.random() - 0.5) * 5)), color === 0x4fc3ff ? 0x9fe2ff : 0xffffff, 2);
+      const at = p.clone().add(new THREE.Vector3((Math.random() - 0.5) * A.radius * 1.4, 0.15, (Math.random() - 0.5) * A.radius * 1.4));
+      if (color === 0x4fc3ff) {
+        if (Math.random() < 0.3) this.fx.emit({ pool: 'solid', count: 2, pos: at, speed: [1.5, 3], up: 1, life: [0.4, 0.6], size: [0.1, 0.18], color: 0x9fe2ff, gravity: 14 });
+      } else if (Math.random() < 0.25) {
+        this.fx.emit({ pool: 'glow', count: 4, pos: at, speed: [3, 7], up: 0.8, life: [0.1, 0.25], size: [0.1, 0.18], color: 0xffffff, color2: 0xfff06a, gravity: 10, drag: 3 });
+        if (Math.random() < 0.3) this.bolt(at, at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0.3, (Math.random() - 0.5) * 3)), 0xfff06a, 0.1);
+      }
     }, () => this.scene.remove(m));
     this.ticking(A.duration, A.tick, owned, () => {
       for (const t of this.targets()) {
@@ -372,7 +449,10 @@ export class Abilities {
     this.tw.add(time, (k) => {
       m.position.copy(p).addScaledVector(f, 1 + k * length).setY(p.y);
       (m.material as THREE.MeshToonMaterial).opacity = 0.75 * (k > 0.8 ? (1 - k) / 0.2 : 1);
-      if (Math.random() < 0.5) this.fx.impact(m.position.clone().setY(p.y + height), 0xeaf8ff, 3);
+      const side = new THREE.Vector3(-f.z, 0, f.x);
+      const crest = m.position.clone().setY(p.y + height * 0.9).addScaledVector(side, (Math.random() - 0.5) * width);
+      this.fx.emit({ pool: 'solid', count: Math.ceil(height), pos: crest, spread: 0.3, vel: f.clone().multiplyScalar(length / time * 0.6), speed: [2, 5], up: 0.8, life: [0.4, 0.7], size: [0.15, 0.3], grow: 0.5, color: 0x4fc3ff, color2: 0xd8f4ff, gravity: 16 });
+      this.fx.emit({ pool: 'smoke', count: 1, pos: crest, spread: 0.4, speed: [0.5, 1.5], up: 1, life: [0.5, 0.8], size: [height * 0.4, height * 0.6], grow: 2, color: 0xeaf8ff, alpha: 0.6, drag: 2 });
     }, () => this.scene.remove(m));
   }
 
@@ -410,11 +490,17 @@ export class Abilities {
     const A = ABILITY.night;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(A.radius, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a1024, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
     dome.position.copy(p);
+    this.fx.burst('shadow', p.clone().setY(p.y + 1), 3);
+    this.ring(p, 'shadow', 30, 12);
+    this.fx.shake(0.5, p);
     this.scene.add(dome);
     this.tw.add(A.duration, (k) => {
       dome.scale.setScalar(k < 0.08 ? k / 0.08 : 1);
       (dome.material as THREE.MeshBasicMaterial).opacity = 0.7 * (k > 0.85 ? (1 - k) / 0.15 : 1);
-      if (Math.random() < 0.3) this.fx.impact(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 12, Math.random() * 5, (Math.random() - 0.5) * 12)), 0xb57aff, 2);
+      const a = Math.random() * Math.PI * 2, r = A.radius * (0.3 + Math.random() * 0.7);
+      const at = new THREE.Vector3(p.x + Math.cos(a) * r, p.y + 0.3 + Math.random() * 2, p.z + Math.sin(a) * r);
+      this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: new THREE.Vector3(-Math.sin(a) * 3, 0.8, Math.cos(a) * 3), life: [0.8, 1.2], size: [0.8, 1.2], grow: 1.8, color: 0x1a1024, color2: 0x3a2050, alpha: 0.55 });
+      if (Math.random() < 0.5) this.fx.emit({ pool: 'glow', count: 1, pos: at, speed: [0.5, 1.5], up: 1, life: [0.6, 1.0], size: [0.15, 0.25], color: 0xd8a8ff, gravity: -1.5 });
     }, () => this.scene.remove(dome));
     this.ticking(A.duration, A.tick, owned, () => {
       for (const t of this.targets()) {

@@ -94,19 +94,25 @@ export class Projectiles {
   private list: Projectile[] = [];
   private ray = new THREE.Raycaster();
   private geo = new THREE.SphereGeometry(1, 10, 8);
+  private rock = new THREE.DodecahedronGeometry(1.1, 0);
   /** chiamata quando un colpo esplosivo esplode (per tutti, owned indica se è nostro) */
   onExplode: (p: THREE.Vector3, def: ShotDef, owned: boolean) => void = () => {};
 
   constructor(private scene: THREE.Scene, private fx: Effects) {}
 
   fire(from: THREE.Vector3, to: THREE.Vector3, def: ShotDef, owned = true) {
-    const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color }));
+    // la roccia è un sasso vero, gli altri sono nuclei luminosi
+    const core = def.el === 'earth' ? 0x8a7458 : new THREE.Color(def.color).lerp(new THREE.Color(0xffffff), 0.55).getHex();
+    const mesh = def.el === 'earth' ? new THREE.Mesh(this.rock, toon(core)) : new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: core }));
     mesh.scale.setScalar(def.size);
+    if (def.el === 'air') mesh.scale.set(def.size * 0.6, def.size * 0.6, def.size * 2.5);
+    mesh.lookAt(mesh.position.clone().add(to.clone().sub(from)));
     mesh.position.copy(from);
-    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.35 }));
+    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: def.el === 'earth' ? 0 : 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.setScalar(1.9);
     mesh.add(glow);
     this.scene.add(mesh);
+    this.fx.burst(def.el, from, 0.25);
     this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2.5, owned, def });
   }
 
@@ -122,16 +128,17 @@ export class Projectiles {
       if (hit) {
         const dummy = hit.object.userData.dummy as Dummy | undefined;
         const remoteId = hit.object.userData.remoteId as string | undefined;
+        const s = Math.min(1.6, 0.5 + p.def.size * 2.5);
         if (p.owned && dummy && dummy.alive) {
           const kill = dummy.damage(p.def.damage);
           onHit({ point: hit.point.clone(), damage: p.def.damage, kill });
-          this.fx.impact(hit.point, 0xffd26a, 12);
+          this.fx.impact(hit.point, 0xfff1b0, 8);
         } else if (p.owned && remoteId) {
           onHit({ point: hit.point.clone(), damage: p.def.damage, kill: false, remoteId });
-          this.fx.impact(hit.point, 0xffd26a, 12);
-        } else {
-          this.fx.impact(hit.point, p.def.color, 8);
+          this.fx.impact(hit.point, 0xfff1b0, 8);
         }
+        this.fx.burst(p.def.el, hit.point, s);
+        if (p.def.size >= 0.18) this.fx.flash(hit.point.clone().addScaledVector(p.dir, -0.5), p.def.color, 12 + p.def.size * 30, 0.18);
         if (p.def.aoe) this.onExplode(hit.point.clone().addScaledVector(p.dir, -0.3), p.def, p.owned);
         this.remove(i);
       } else if (p.life <= 0) {
@@ -139,6 +146,8 @@ export class Projectiles {
         this.remove(i);
       } else {
         p.mesh.position.addScaledVector(p.dir, step);
+        this.fx.trail(p.def.el, p.mesh.position, p.dir, p.def.size, dt);
+        if (p.def.el === 'earth') p.mesh.rotation.x += dt * 12;
       }
     }
   }

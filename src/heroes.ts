@@ -1,6 +1,9 @@
 import type { HeroLook } from './character';
+import type { Element } from './fx';
 
 export interface ShotDef {
+  /** elemento: decide scia e impatto */
+  el: Element;
   color: number;
   size: number;
   speed: number;
@@ -47,7 +50,7 @@ export const HEROES: HeroDef[] = [
     jump: 8.8,
     look: { kind: 'earth', skin: 0xa8705a, body: 0x6c7f5a, accent: 0x5e3426, glow: 0x7be05a, hair: 0xeeeae2 },
     fireRate: 0.55,
-    shot: { color: 0xa89070, size: 0.26, speed: 48, damage: 38 },
+    shot: { el: 'earth', color: 0xa89070, size: 0.26, speed: 48, damage: 38 },
     baseName: 'Scaglia di pietra',
     baseDesc: 'Proiettile lento e pesante.',
     dodge: { speed: 17, time: 0.22, cd: 3 },
@@ -69,7 +72,7 @@ export const HEROES: HeroDef[] = [
     jump: 9.8,
     look: { kind: 'fire', skin: 0xd8a080, body: 0xb5402c, accent: 0x3d2420, glow: 0xffa53c, hair: 0xff7a2a },
     fireRate: 0.13,
-    shot: { color: 0xff8a3c, size: 0.12, speed: 72, damage: 13 },
+    shot: { el: 'fire', color: 0xff8a3c, size: 0.12, speed: 72, damage: 13 },
     baseName: 'Raffica di fiammelle',
     baseDesc: 'Colpi rapidissimi con danno basso.',
     dodge: { speed: 24, time: 0.2, cd: 2 },
@@ -92,7 +95,7 @@ export const HEROES: HeroDef[] = [
     doubleJump: true,
     look: { kind: 'air', skin: 0xe0b896, body: 0xd8e4e8, accent: 0x5a7f9a, glow: 0x8ee8ff, hair: 0xf4f4f0 },
     fireRate: 0.28,
-    shot: { color: 0xc8f4ff, size: 0.1, speed: 110, damage: 20 },
+    shot: { el: 'air', color: 0xc8f4ff, size: 0.1, speed: 110, damage: 20 },
     baseName: 'Lama di vento',
     baseDesc: 'Colpo velocissimo e preciso. Passiva: doppio salto.',
     dodge: { speed: 26, time: 0.18, cd: 2 },
@@ -114,7 +117,7 @@ export const HEROES: HeroDef[] = [
     jump: 9.2,
     look: { kind: 'water', skin: 0xb88a70, body: 0x2f6f9a, accent: 0xd8e4e8, glow: 0x4fc3ff, hair: 0x1f4f7a },
     fireRate: 0.32,
-    shot: { color: 0x4fc3ff, size: 0.18, speed: 58, damage: 22 },
+    shot: { el: 'water', color: 0x4fc3ff, size: 0.18, speed: 58, damage: 22 },
     baseName: 'Sfera d\'acqua',
     baseDesc: 'Colpo di media velocità e buon danno.',
     dodge: { speed: 20, time: 0.2, cd: 2.5 },
@@ -136,7 +139,7 @@ export const HEROES: HeroDef[] = [
     jump: 9.6,
     look: { kind: 'lightning', skin: 0xd8b090, body: 0x3a3f6a, accent: 0xe8c84a, glow: 0xfff06a, hair: 0xf8f0c0 },
     fireRate: 0.4,
-    shot: { color: 0xfff06a, size: 0.1, speed: 170, damage: 30 },
+    shot: { el: 'lightning', color: 0xfff06a, size: 0.1, speed: 170, damage: 30 },
     baseName: 'Dardo elettrico',
     baseDesc: 'Colpo quasi istantaneo, perfetto da lontano.',
     dodge: { speed: 24, time: 0.18, cd: 2.5 },
@@ -158,7 +161,7 @@ export const HEROES: HeroDef[] = [
     jump: 9.6,
     look: { kind: 'shadow', skin: 0x8a7a8a, body: 0x2a2236, accent: 0x5a3a7a, glow: 0xb57aff, hair: 0x1a1424 },
     fireRate: 0.18,
-    shot: { color: 0xb57aff, size: 0.11, speed: 85, damage: 15 },
+    shot: { el: 'shadow', color: 0xb57aff, size: 0.11, speed: 85, damage: 15 },
     baseName: 'Pugnali d\'ombra',
     baseDesc: 'Lame rapide a media distanza.',
     dodge: { speed: 26, time: 0.18, cd: 2 },
@@ -175,8 +178,8 @@ export const HEROES: HeroDef[] = [
 
 /** colpi speciali, identificati da un nome nei messaggi di rete */
 export const SPECIAL_SHOTS: Record<string, ShotDef> = {
-  fireball: { color: 0xff5a2a, size: 0.4, speed: 34, damage: 25, aoe: { radius: 4.5, damage: 55 } },
-  blade: { color: 0xc8f4ff, size: 0.12, speed: 90, damage: 16 },
+  fireball: { el: 'fire', color: 0xff5a2a, size: 0.4, speed: 34, damage: 25, aoe: { radius: 4.5, damage: 55 } },
+  blade: { el: 'air', color: 0xc8f4ff, size: 0.12, speed: 90, damage: 16 },
 };
 
 /** danni necessari per caricare l'ultimate (si carica anche col tempo) */

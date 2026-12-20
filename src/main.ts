@@ -67,6 +67,7 @@ const remotes = new Map<string, RemotePlayer>();
 const input = new Input(canvas);
 const tpc = new ThirdPersonCamera(camera);
 const fx = new Effects(scene);
+const shakeV = new THREE.Vector3();
 const shots = new Projectiles(scene, fx);
 const hud = new Hud();
 const tweens = new Tweens();
@@ -311,12 +312,12 @@ function setupNet(n: Net) {
     if (s.m > matchNo && !intermission) { matchNo = s.m; kills = 0; deaths = 0; }
   };
   n.onShot = (id, s) => {
-    if (s.k !== 'base') remotes.get(id)?.model.playOnce('cast');
+    if (s.k !== 'base') remotes.get(id)?.model.playAbility(s.k);
     const def = s.k === 'base' ? (HEROES[s.h] ?? HEROES[0]).shot : SPECIAL_SHOTS[s.k];
     if (def) shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false);
   };
   n.onAbility = (id, a) => {
-    remotes.get(id)?.model.playOnce('cast');
+    remotes.get(id)?.model.playAbility(a.k);
     abilities.play(a, false);
   };
   n.onHit = (from, h) => {
@@ -384,12 +385,12 @@ function aoeTargets(): AoeTarget[] {
 
 const abilities = new Abilities(scene, fx, tweens, arena, aoeTargets, dealt);
 shots.onExplode = (p, def, owned) => {
-  explosion(scene, tweens, fx, p, def.aoe!.radius, def.color);
+  explosion(scene, tweens, fx, p, def.aoe!.radius, def.color, def.el);
   if (owned) abilities.aoe(p, def.aoe!.radius, def.aoe!.damage, 6, 5);
 };
 
 function cast(m: AbilityMsg) {
-  player.model.playOnce('cast');
+  player.model.playAbility(m.k);
   abilities.play(m, true);
   net?.sendAbility(m);
 }
@@ -497,12 +498,12 @@ function activate(slot: Slot) {
       b.vel.y = 13; b.vel.addScaledVector(fwd, 4); player.floatT = 1.6;
       cast({ k: 'wings', p: pos });
       break;
-    case 'fire:e': player.model.playOnce('cast'); shoot(SPECIAL_SHOTS.fireball, 'fireball'); break;
+    case 'fire:e': player.model.playAbility('fireball'); shoot(SPECIAL_SHOTS.fireball, 'fireball'); break;
     case 'fire:f': cast({ k: 'flame', p: pos, y: yaw }); break;
     case 'fire:q': b.vel.y = 9; player.floatT = 2.2; cast({ k: 'nova', p: pos }); break;
     // Aria
     case 'air:rmb': cast({ k: 'gust', p: pos, y: yaw }); break;
-    case 'air:e': player.model.playOnce('cast'); for (let i = -2; i <= 2; i++) shoot(SPECIAL_SHOTS.blade, 'blade', i * 0.09); break;
+    case 'air:e': player.model.playAbility('blade'); for (let i = -2; i <= 2; i++) shoot(SPECIAL_SHOTS.blade, 'blade', i * 0.09); break;
     case 'air:f': {
       const to = travel(ABILITY.blink.dist);
       cast({ k: 'blink', p: pos, t: r3(to) });
@@ -820,7 +821,13 @@ function frame(time?: number) {
   input.endFrame();
 
   birds.update(t);
+  // scossa della telecamera solo durante il disegno, così non sposta la mira
+  fx.listener.copy(camera.position);
+  fx.setViewport(renderer.domElement.height);
+  const shake = fx.shakeOffset(shakeV, t);
+  camera.position.add(shake);
   composer.render();
+  camera.position.sub(shake);
   requestAnimationFrame(frame);
 }
 frame();

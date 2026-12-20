@@ -238,6 +238,7 @@ export class HeroModel {
 
   /** il modello semplice non ha animazioni brevi */
   playOnce(_kind: 'shoot' | 'cast' | 'hit' | 'cheer') {}
+  playAbility(_kind: string) {}
 
   /** speed: velocità orizzontale, grounded: a terra, aiming: tiene il braccio puntato in avanti */
   animate(dt: number, speed: number, grounded: boolean, aiming: number, pitch: number, _fwd = 0, _side = 0, dead = false) {
