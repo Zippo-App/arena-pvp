@@ -3,120 +3,115 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeroKind, HeroLook } from './character';
-import { toon } from './toon';
+import { toon, brushTexture } from './toon';
 
 /**
- * Personaggi 3D animati del pacchetto gratuito (CC0) "KayKit Adventurers" di Kay Lousberg.
- * Ogni eroe usa uno dei modelli, ricolorato con la palette del proprio elemento.
+ * Eroi elementali con proporzioni realistiche, costruiti sul manichino animato
+ * della "Universal Animation Library" di Quaternius (licenza CC0).
+ * Ogni eroe ha un corpo fatto del proprio elemento, giunture luminose e
+ * decorazioni agganciate alle ossa (rocce, fiamme, anelli d'aria, gocce, saette, fumo).
  */
-interface ModelDef { file: string; tex: string; keep: string[]; height: number }
 
-const MODELS: Record<HeroKind, ModelDef> = {
-  earth: { file: 'Barbarian', tex: 'earth', keep: ['Barbarian_Round_Shield'], height: 2.0 },
-  fire: { file: 'Knight', tex: 'fire', keep: [], height: 1.9 },
-  air: { file: 'Mage', tex: 'air', keep: [], height: 1.9 },
-  water: { file: 'Rogue', tex: 'water', keep: [], height: 1.85 },
-  lightning: { file: 'Mage', tex: 'lightning', keep: ['1H_Wand'], height: 1.9 },
-  shadow: { file: 'Rogue_Hooded', tex: 'shadow', keep: ['Knife', 'Knife_Offhand'], height: 1.85 },
-};
-
-/** armi e oggetti del pacchetto che non usiamo (gli eroi lanciano magie dalle mani) */
-const PROPS = new Set(['1H_Axe_Offhand', 'Barbarian_Round_Shield', '1H_Axe', '2H_Axe', 'Mug', '1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield',
-  'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword', 'Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Knife_Offhand', '1H_Crossbow',
-  '2H_Crossbow', 'Knife', 'Throwable']);
-
-/** ossa della parte alta del corpo: le animazioni di attacco muovono solo queste */
-const UPPER = new Set(['spine', 'chest', 'head', 'upperarm.l', 'lowerarm.l', 'wrist.l', 'hand.l', 'handslot.l', 'upperarm.r', 'lowerarm.r',
-  'wrist.r', 'hand.r', 'handslot.r', 'elbowIK.l', 'handIK.l', 'elbowIK.r', 'handIK.r']);
-
-interface Loaded { gltf: GLTF; textures: Map<string, THREE.Texture>; legs: Map<string, THREE.AnimationClip>; upper: Map<string, THREE.AnimationClip> }
-const cache = new Map<string, Loaded>();
-let ready = false;
-
-export const modelsReady = () => ready;
-
-function split(clips: THREE.AnimationClip[]) {
-  const legs = new Map<string, THREE.AnimationClip>();
-  const upper = new Map<string, THREE.AnimationClip>();
-  for (const c of clips) {
-    const bone = (t: THREE.KeyframeTrack) => t.name.slice(0, t.name.lastIndexOf('.'));
-    legs.set(c.name, new THREE.AnimationClip(c.name + '_legs', c.duration, c.tracks.filter((t) => !UPPER.has(bone(t)))));
-    upper.set(c.name, new THREE.AnimationClip(c.name + '_upper', c.duration, c.tracks.filter((t) => UPPER.has(bone(t)))));
-  }
-  return { legs, upper };
+interface ElementStyle {
+  body: THREE.MeshToonMaterialParameters;
+  joints: THREE.MeshToonMaterialParameters;
+  height: number;
+  /** allargamento di spalle e fianchi */
+  width: number;
 }
 
-/** carica tutti i modelli; onProgress riceve un numero da 0 a 1 */
+const STYLES: Record<HeroKind, ElementStyle> = {
+  earth: { body: { color: 0x8f8170, map: brushTexture }, joints: { color: 0x7be05a, emissive: 0x4fbf3a, emissiveIntensity: 0.9 }, height: 2.0, width: 1.18 },
+  fire: { body: { color: 0x3a1c16, emissive: 0xff3a10, emissiveIntensity: 0.18 }, joints: { color: 0xffb35c, emissive: 0xff7a1a, emissiveIntensity: 1.6 }, height: 1.85, width: 1 },
+  air: { body: { color: 0xeef6fa, transparent: true, opacity: 0.82 }, joints: { color: 0x8ee8ff, emissive: 0x6ad8ff, emissiveIntensity: 1.2 }, height: 1.82, width: 0.92 },
+  water: { body: { color: 0x2f8fd0, transparent: true, opacity: 0.78 }, joints: { color: 0xeaf8ff, emissive: 0x9fe2ff, emissiveIntensity: 0.9 }, height: 1.86, width: 1.02 },
+  lightning: { body: { color: 0x262b54 }, joints: { color: 0xfff06a, emissive: 0xffe03a, emissiveIntensity: 1.7 }, height: 1.84, width: 0.96 },
+  shadow: { body: { color: 0x17111f }, joints: { color: 0xb57aff, emissive: 0x9a4aff, emissiveIntensity: 1.4 }, height: 1.83, width: 0.95 },
+};
+
+const UPPER = /^DEF-(spine00[23]|neck|head|shoulder|upper_arm|forearm|hand|f_|thumb)/;
+
+let gltf: GLTF | null = null;
+let legsClips = new Map<string, THREE.AnimationClip>();
+let upperClips = new Map<string, THREE.AnimationClip>();
+
+export const modelsReady = () => gltf !== null;
+
+/** carica il manichino animato; onProgress riceve un numero da 0 a 1 */
 export async function loadModels(onProgress: (k: number) => void) {
-  const base = import.meta.env.BASE_URL + 'models/';
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const texLoader = new THREE.TextureLoader();
-  const files = [...new Set(Object.values(MODELS).map((m) => m.file))];
-  let done = 0;
-  await Promise.all(files.map(async (file) => {
-    const gltf = await loader.loadAsync(base + file + '.glb');
-    cache.set(file, { gltf, textures: new Map(), ...split(gltf.animations) });
-    onProgress(++done / (files.length + 6));
-  }));
-  await Promise.all((Object.keys(MODELS) as HeroKind[]).map(async (kind) => {
-    const def = MODELS[kind];
-    const tex = await texLoader.loadAsync(base + 'tex_' + def.tex + '.png');
-    tex.flipY = false;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.magFilter = THREE.NearestFilter;
-    cache.get(def.file)!.textures.set(def.tex, tex);
-    onProgress(++done / (files.length + 6));
-  }));
-  ready = true;
+  const g = await loader.loadAsync(import.meta.env.BASE_URL + 'models/Mannequin.glb', (e) => {
+    if (e.total) onProgress(e.loaded / e.total);
+  });
+  const bone = (t: THREE.KeyframeTrack) => t.name.slice(0, t.name.lastIndexOf('.'));
+  for (const c of g.animations) {
+    // niente spostamenti della radice: il movimento lo decide il gioco
+    const tracks = c.tracks.filter((t) => !(bone(t) === 'root' && t.name.endsWith('.position')));
+    legsClips.set(c.name, new THREE.AnimationClip(c.name + '_legs', c.duration, tracks.filter((t) => !UPPER.test(bone(t)))));
+    upperClips.set(c.name, new THREE.AnimationClip(c.name + '_upper', c.duration, tracks.filter((t) => UPPER.test(bone(t)))));
+  }
+  gltf = g;
+  onProgress(1);
 }
 
 const outlineMat = (() => {
   const m = new THREE.MeshBasicMaterial({ color: 0x1b1418, side: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.022;');
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.012;');
   };
   return m;
 })();
 
 type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
 
-/** Eroe animato: le gambe seguono il movimento, il busto può lanciare magie nello stesso momento. */
+interface Particle { m: THREE.Mesh; life: number; max: number; v: THREE.Vector3 }
+
 export class AnimatedHero {
   root = new THREE.Group();
   muzzle = new THREE.Object3D();
+  private model: THREE.Object3D;
   private mixer: THREE.AnimationMixer;
   private legsActs = new Map<string, THREE.AnimationAction>();
   private upperActs = new Map<string, THREE.AnimationAction>();
   private curLegs?: THREE.AnimationAction;
   private curUpper?: THREE.AnimationAction;
   private legsName = '';
+  private upperName = '';
   private upperOnceT = 0;
   private fullOnceT = 0;
   private wasDead = false;
-  private materials: THREE.MeshToonMaterial[] = [];
+  private materials: THREE.Material[] = [];
   private outlines: THREE.Object3D[] = [];
+  private spine: THREE.Object3D | null;
+  private turn = 0;
+  private t = Math.random() * 10;
+  private flicker: THREE.Object3D[] = [];
+  private spinners: { o: THREE.Object3D; speed: number; axis: 'x' | 'y' | 'z' }[] = [];
+  private particles: Particle[] = [];
+  private particleTimer = 0;
+  private bolts: THREE.Line[] = [];
+  private boneMap = new Map<string, THREE.Object3D>();
 
   constructor(public look: HeroLook) {
-    const def = MODELS[look.kind];
-    const data = cache.get(def.file)!;
-    const model = SkeletonUtils.clone(data.gltf.scene);
-    const tex = data.textures.get(def.tex)!;
-    const glow = new THREE.Color(look.glow);
+    const kind = look.kind;
+    const st = STYLES[kind];
+    this.model = SkeletonUtils.clone(gltf!.scene);
+    const model = this.model;
+
+    const body = toon(0xffffff, st.body, kind === 'water' || kind === 'air' ? 0.45 : 0.25);
+    const joints = toon(0xffffff, st.joints, 0);
+    this.materials.push(body, joints);
     const meshes: THREE.SkinnedMesh[] = [];
-    model.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.SkinnedMesh); });
-    meshes.forEach((mesh) => {
-      const name = mesh.name || mesh.parent?.name || '';
-      if (PROPS.has(name) || PROPS.has(mesh.parent?.name ?? '')) {
-        const keep = def.keep.includes(name) || def.keep.includes(mesh.parent?.name ?? '');
-        mesh.visible = keep;
-        if (!keep) return;
-      }
-      const mat = toon(0xffffff, { map: tex, emissive: glow, emissiveIntensity: 0 });
-      this.materials.push(mat);
-      mesh.material = mat;
+    model.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.SkinnedMesh);
+      this.boneMap.set(o.name, o);
+    });
+    for (const mesh of meshes) {
+      const isJoint = (mesh.material as THREE.Material).name === 'M_Joints';
+      mesh.material = isJoint ? joints : body;
       mesh.castShadow = true;
       mesh.frustumCulled = false;
-      if (mesh.isSkinnedMesh) {
+      if (mesh.isSkinnedMesh && !isJoint) {
         const o2 = new THREE.SkinnedMesh(mesh.geometry, outlineMat);
         o2.bind(mesh.skeleton, mesh.bindMatrix);
         o2.frustumCulled = false;
@@ -125,26 +120,241 @@ export class AnimatedHero {
         mesh.add(o2);
         this.outlines.push(o2);
       }
-    });
-    // scala il modello all'altezza giusta e lo appoggia a terra
+    }
+
+    // posa di partenza: posizioni delle ossa principali, per agganciare le decorazioni
     model.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(model);
-    const h = box.max.y - box.min.y;
-    const s = def.height / (h > 0.1 ? h : 2.4);
-    model.scale.setScalar(s);
-    model.position.y = -box.min.y * s;
+    this.decorate(kind, look);
+
+    const s = st.height / 1.83;
+    model.scale.set(s * st.width, s, s * st.width);
     this.root.add(model);
 
-    // le magie partono dalla mano destra
-    const hand = model.getObjectByName('handslot.r');
-    (hand ?? model).add(this.muzzle);
-    this.muzzle.position.set(0, 0, 0);
+    const hand = this.bone('DEF-handR');
+    if (hand) {
+      this.muzzle.position.copy(hand.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3(0, -0.08, 0.05));
+      model.add(this.muzzle);
+      hand.attach(this.muzzle);
+    } else {
+      this.muzzle.position.set(-0.3, 1.2, 0.4);
+      this.root.add(this.muzzle);
+    }
+    this.spine = this.bone('DEF-spine002');
 
     this.mixer = new THREE.AnimationMixer(model);
-    for (const [name, clip] of data.legs) this.legsActs.set(name, this.mixer.clipAction(clip));
-    for (const [name, clip] of data.upper) this.upperActs.set(name, this.mixer.clipAction(clip));
-    this.setLegs('Idle', 0);
-    this.setUpper('Idle', 0);
+    for (const [name, clip] of legsClips) this.legsActs.set(name, this.mixer.clipAction(clip));
+    for (const [name, clip] of upperClips) this.upperActs.set(name, this.mixer.clipAction(clip));
+    this.setLegs('Idle_Loop', 0);
+    this.setUpper('Idle_Loop', 0);
+  }
+
+  private bone(name: string) {
+    return this.boneMap.get(name) ?? null;
+  }
+
+  /** posizione (nella posa di partenza) di un osso */
+  private at(name: string) {
+    return this.bone(name)?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(0, 1, 0);
+  }
+
+  /** aggancia un oggetto a un osso, posizionandolo rispetto all'osso nella posa di partenza */
+  private attach(boneName: string, obj: THREE.Object3D, offset = new THREE.Vector3()) {
+    const b = this.bone(boneName);
+    obj.position.copy(this.at(boneName)).add(offset);
+    this.model.add(obj);
+    if (b) b.attach(obj);
+    return obj;
+  }
+
+  private glowMat(color: number, opacity = 1) {
+    const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
+    this.materials.push(m);
+    return m;
+  }
+
+  private decorate(kind: HeroKind, look: HeroLook) {
+    const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    // occhi luminosi: il manichino non ha volto
+    const eyeMat = this.glowMat(kind === 'shadow' ? 0xd6a8ff : kind === 'fire' ? 0xffe9a0 : look.glow);
+    for (const x of [-0.04, 0.04]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), eyeMat);
+      eye.scale.set(1.3, 0.7, 0.6);
+      this.attach('DEF-head', eye, V(x, 0.09, 0.105));
+    }
+
+    const rock = (r: number, color = 0x7d7268) => {
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r), toon(color, { map: brushTexture }, 0.2));
+      this.materials.push(m.material as THREE.Material);
+      m.castShadow = true;
+      m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      return m;
+    };
+
+    switch (kind) {
+      case 'earth': {
+        // spallacci e guanti di roccia, corona di punte, cristalli verdi sulla schiena
+        for (const side of ['L', 'R']) {
+          const pad = rock(0.13);
+          pad.scale.set(1.3, 0.9, 1.2);
+          this.attach(`DEF-upper_arm${side}`, pad, V(0, 0.06, 0));
+          const g = rock(0.075, 0x8e8478);
+          g.scale.set(1.2, 1, 1.3);
+          this.attach(`DEF-hand${side}`, g, V(0, 0.02, 0));
+        }
+        for (let i = 0; i < 3; i++) {
+          const spike = rock(0.06, 0x6a6058);
+          spike.scale.set(0.7, 1.8, 0.7);
+          this.attach('DEF-head', spike, V((i - 1) * 0.06, 0.2, -0.02 - Math.abs(i - 1) * 0.02));
+        }
+        for (const [x, y] of [[-0.08, 0.05], [0.07, 0.1], [0, 0.18]]) {
+          const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), this.glowMat(0x7be05a));
+          c.scale.y = 2.2;
+          this.attach('DEF-spine003', c, V(x, y, -0.15));
+        }
+        break;
+      }
+      case 'fire': {
+        // corona di fiamme e fiamme nelle mani
+        const cols = [0xff4a1a, 0xff8a3c, 0xffd26a];
+        for (let i = 0; i < 7; i++) {
+          const f = new THREE.Mesh(new THREE.ConeGeometry(0.075 - (i % 3) * 0.012, 0.42 - (i % 3) * 0.08, 6), this.glowMat(cols[i % 3]));
+          const a = (i / 7) * Math.PI * 2;
+          this.attach('DEF-head', f, V(Math.cos(a) * 0.07, 0.26, Math.sin(a) * 0.07 - 0.03));
+          f.rotation.x -= 0.3;
+          this.flicker.push(f);
+        }
+        for (const side of ['L', 'R']) {
+          const f = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 6), this.glowMat(0xffa53c, 0.9));
+          this.attach(`DEF-hand${side}`, f, V(0, 0.06, 0));
+          this.flicker.push(f);
+          // fiamme sulle spalle
+          for (let k = 0; k < 2; k++) {
+            const s2 = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25 - k * 0.08, 6), this.glowMat(k ? 0xffd26a : 0xff5a2a));
+            this.attach(`DEF-upper_arm${side}`, s2, V(0, 0.12 + k * 0.02, -0.02));
+            this.flicker.push(s2);
+          }
+        }
+        break;
+      }
+      case 'air': {
+        // anelli di vento che girano attorno al busto e ai polsi, cresta d'aria sulla testa
+        const ringMat = this.glowMat(0xc8f4ff, 0.65);
+        for (const [y, r] of [[0.95, 0.32], [1.2, 0.36]] as const) {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 6, 40, Math.PI * 1.4), ringMat);
+          ring.rotation.x = Math.PI / 2;
+          const g = new THREE.Group();
+          g.add(ring);
+          g.position.y = y;
+          this.model.add(g);
+          this.spinners.push({ o: g, speed: y > 1 ? -2.4 : 2, axis: 'y' });
+        }
+        for (const side of ['L', 'R']) {
+          const g = new THREE.Group();
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.008, 6, 24, Math.PI * 1.5), ringMat);
+          g.add(ring);
+          this.attach(`DEF-forearm${side}`, g, V(0, 0, 0));
+          this.spinners.push({ o: ring, speed: 6, axis: 'z' });
+        }
+        const crest = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.02, 6, 20, Math.PI), this.glowMat(0xeaf8ff, 0.8));
+        crest.rotation.y = Math.PI / 2;
+        this.attach('DEF-head', crest, V(0, 0.12, -0.04));
+        break;
+      }
+      case 'water': {
+        // sfere d'acqua in orbita e pinna sulla testa
+        const g = new THREE.Group();
+        g.position.y = 1.1;
+        for (let i = 0; i < 3; i++) {
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), this.glowMat(0x7fd4ff, 0.85));
+          const a = (i / 3) * Math.PI * 2;
+          orb.position.set(Math.cos(a) * 0.45, Math.sin(a * 2) * 0.1, Math.sin(a) * 0.45);
+          g.add(orb);
+        }
+        this.model.add(g);
+        this.spinners.push({ o: g, speed: 1.8, axis: 'y' });
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 4), toon(0x9fe2ff, { transparent: true, opacity: 0.85 }, 0.4));
+        this.materials.push(fin.material as THREE.Material);
+        fin.scale.z = 0.35;
+        fin.rotation.x = -0.6;
+        this.attach('DEF-head', fin, V(0, 0.17, -0.05));
+        break;
+      }
+      case 'lightning': {
+        // capelli a punte elettriche, piccoli fulmini che scorrono sulle braccia
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.32, 5), this.glowMat(i % 2 ? 0xfff06a : 0xffffff));
+          spike.rotation.set(Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1);
+          this.attach('DEF-head', spike, V(Math.cos(a) * 0.1, 0.2, Math.sin(a) * 0.1 - 0.02));
+          this.flicker.push(spike);
+        }
+        const mat = new THREE.LineBasicMaterial({ color: 0xfff6a0, transparent: true });
+        this.materials.push(mat);
+        for (let i = 0; i < 2; i++) {
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 6 }, () => new THREE.Vector3())), mat);
+          line.frustumCulled = false;
+          this.root.add(line);
+          this.bolts.push(line);
+        }
+        break;
+      }
+      case 'shadow': {
+        // cappuccio e code di sciarpa scure, fumo viola che si stacca dal corpo
+        const hoodMat = toon(0x221a2e, {}, 0.3);
+        this.materials.push(hoodMat);
+        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hoodMat);
+        hood.scale.set(1, 1.15, 1.1);
+        hood.rotation.x = -0.35;
+        this.attach('DEF-head', hood, V(0, 0.09, -0.02));
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.25, 10), hoodMat);
+        tip.rotation.x = -1.2;
+        this.attach('DEF-head', tip, V(0, 0.17, -0.14));
+        for (const x of [-0.05, 0.05]) {
+          const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.015), hoodMat);
+          tail.rotation.x = 0.35;
+          this.attach('DEF-spine003', tail, V(x, -0.05, -0.17));
+        }
+        break;
+      }
+    }
+  }
+
+  private emitParticles(dt: number) {
+    const kind = this.look.kind;
+    const conf: Partial<Record<HeroKind, { rate: number; color: number; up: number; size: number; opacity: number }>> = {
+      fire: { rate: 18, color: 0xffa53c, up: 1.4, size: 0.035, opacity: 1 },
+      shadow: { rate: 14, color: 0x3a2350, up: 0.5, size: 0.09, opacity: 0.55 },
+      water: { rate: 6, color: 0x9fe2ff, up: -1.2, size: 0.025, opacity: 0.9 },
+      air: { rate: 8, color: 0xffffff, up: 0.3, size: 0.02, opacity: 0.8 },
+      earth: { rate: 3, color: 0x8e8478, up: -1.5, size: 0.03, opacity: 1 },
+      lightning: { rate: 5, color: 0xfff06a, up: 0.6, size: 0.02, opacity: 1 },
+    };
+    const c = conf[kind];
+    if (!c) return;
+    this.particleTimer += dt * c.rate;
+    while (this.particleTimer > 1 && this.particles.length < 40) {
+      this.particleTimer -= 1;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(c.size, 6, 4), new THREE.MeshBasicMaterial({ color: c.color, transparent: true, opacity: c.opacity, depthWrite: false }));
+      m.position.set((Math.random() - 0.5) * 0.5, 0.4 + Math.random() * 1.3, (Math.random() - 0.5) * 0.4);
+      this.root.add(m);
+      const max = 0.6 + Math.random() * 0.6;
+      this.particles.push({ m, life: max, max, v: new THREE.Vector3((Math.random() - 0.5) * 0.3, c.up, (Math.random() - 0.5) * 0.3) });
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      p.m.position.addScaledVector(p.v, dt);
+      const k = p.life / p.max;
+      p.m.scale.setScalar(kind === 'shadow' ? 1 + (1 - k) : k);
+      (p.m.material as THREE.MeshBasicMaterial).opacity = (kind === 'shadow' ? 0.55 : 1) * k;
+      p.m.visible = this.root.userData.ghost !== true;
+      if (p.life <= 0) {
+        this.root.remove(p.m);
+        p.m.geometry.dispose();
+        (p.m.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
+      }
+    }
   }
 
   private fade(cur: THREE.AnimationAction | undefined, next: THREE.AnimationAction, fade: number, once: boolean) {
@@ -169,25 +379,23 @@ export class AnimatedHero {
 
   private setUpper(name: string, fade = 0.12, once = false, sync = false) {
     const a = this.upperActs.get(name);
-    if (!a) return;
-    if (a === this.curUpper && !once) return;
+    if (!a || (name === this.upperName && !once)) return;
     this.fade(this.curUpper, a, fade, once);
     if (sync && this.curLegs) a.time = this.curLegs.time;
     this.curUpper = a;
+    this.upperName = name;
   }
 
-  /** animazione breve del busto (sparo, magia, colpo subito, esultanza) */
   playOnce(kind: Once) {
-    const clip = { shoot: 'Spellcast_Shoot', cast: 'Spellcast_Long', hit: 'Hit_A', cheer: 'Cheer' }[kind];
+    const clip = { shoot: 'Spell_Simple_Shoot', cast: 'Spell_Simple_Shoot', hit: 'Hit_Chest', cheer: 'Dance_Loop' }[kind];
     const a = this.upperActs.get(clip);
     if (!a) return;
-    this.setUpper(clip, 0.08, true);
-    const len = kind === 'cast' ? 0.7 : kind === 'shoot' ? 0.35 : a.getClip().duration * 0.9;
-    a.setEffectiveTimeScale(kind === 'cast' ? a.getClip().duration / 0.8 : 1);
+    this.setUpper(clip, 0.06, true);
+    const len = kind === 'cast' ? 0.55 : kind === 'shoot' ? 0.3 : 0.45;
+    a.setEffectiveTimeScale(kind === 'cast' ? 1.3 : 1.6);
     this.upperOnceT = len;
   }
 
-  /** animazione di tutto il corpo (schivata) */
   private playFull(clip: string, len: number, scale = 1) {
     this.setLegs(clip, 0.06, true);
     this.setUpper(clip, 0.06, true);
@@ -197,23 +405,25 @@ export class AnimatedHero {
   }
 
   setGhost(on: boolean) {
+    if (this.root.userData.ghost === on) return;
+    this.root.userData.ghost = on;
     for (const m of this.materials) {
-      m.transparent = on;
-      m.opacity = on ? 0.25 : 1;
+      if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity;
+      m.transparent = on || m.userData.baseOpacity < 1;
+      m.opacity = on ? 0.18 : m.userData.baseOpacity;
     }
     for (const o of this.outlines) o.visible = !on;
   }
 
-  /**
-   * speed: velocità orizzontale; fwd/side: velocità avanti e di lato rispetto allo sguardo;
-   * aiming: sta sparando; dead: è morto
-   */
   animate(dt: number, speed: number, grounded: boolean, aiming: number, _pitch: number, fwd = 0, side = 0, dead = false) {
+    this.t += dt;
     if (dead) {
       if (!this.wasDead) {
         this.wasDead = true;
-        this.setLegs('Death_A', 0.1, true);
-        this.setUpper('Death_A', 0.1, true);
+        this.setLegs('Death01', 0.1, true);
+        this.setUpper('Death01', 0.1, true);
+        this.model.rotation.y = 0;
+        this.turn = 0;
       }
       this.mixer.update(dt);
       return;
@@ -221,44 +431,80 @@ export class AnimatedHero {
     if (this.wasDead) {
       this.wasDead = false;
       this.legsName = '';
+      this.upperName = '';
       this.fullOnceT = 0;
       this.upperOnceT = 0;
     }
-
     this.fullOnceT -= dt;
     this.upperOnceT -= dt;
 
-    // scatto molto veloce a terra = schivata
-    if (speed > 15 && this.fullOnceT <= 0) {
-      const clip = Math.abs(side) > Math.abs(fwd) ? (side > 0 ? 'Dodge_Right' : 'Dodge_Left') : fwd >= 0 ? 'Dodge_Forward' : 'Dodge_Backward';
-      this.playFull(clip, 0.35, 2.2);
-    }
+    if (speed > 15 && grounded && this.fullOnceT <= 0) this.playFull('Roll', 0.4, 1.8);
 
+    // le gambe ruotano verso la direzione di corsa, il busto resta verso il mirino
+    let targetTurn = 0;
     if (this.fullOnceT <= 0) {
-      let legs = 'Idle';
+      let legs = 'Idle_Loop';
       let scale = 1;
-      if (!grounded) legs = 'Jump_Idle';
+      if (!grounded) legs = 'Jump_Loop';
       else if (speed > 0.6) {
-        if (Math.abs(side) > Math.abs(fwd) * 1.2) legs = side > 0 ? 'Running_Strafe_Right' : 'Running_Strafe_Left';
-        else if (fwd < -0.3) { legs = 'Walking_Backwards'; scale = 1.6; }
-        else legs = 'Running_A';
-        if (legs !== 'Walking_Backwards') scale = THREE.MathUtils.clamp(speed / 6.5, 0.7, 1.4);
+        if (fwd < -0.5) {
+          legs = 'Walk_Loop';
+          scale = -1.5;
+          targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, -fwd), -0.9, 0.9);
+        } else {
+          legs = speed > 7.9 ? 'Sprint_Loop' : 'Jog_Fwd_Loop';
+          scale = THREE.MathUtils.clamp(speed / (legs === 'Sprint_Loop' ? 9 : 6.5), 0.7, 1.4);
+          targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, Math.max(fwd, 0.01)), -1.1, 1.1);
+        }
       }
-      if (this.legsName.startsWith('Dodge')) this.legsName = '';
       this.setLegs(legs);
       this.curLegs?.setEffectiveTimeScale(scale);
 
       if (this.upperOnceT <= 0) {
-        if (aiming > 0.5) this.setUpper('Spellcast_Shoot', 0.1);
-        else this.setUpper(legs, 0.2, false, true);
-        this.curUpper?.setEffectiveTimeScale(aiming > 0.5 ? 1.6 : scale);
+        if (aiming > 0.5) { this.setUpper('Spell_Simple_Idle_Loop', 0.12); this.curUpper?.setEffectiveTimeScale(1); }
+        else { this.setUpper(legs, 0.2, false, true); this.curUpper?.setEffectiveTimeScale(scale); }
       }
     }
-
-    // bagliore leggero dell'elemento quando si lancia una magia
-    const glowK = this.upperOnceT > 0 ? 0.35 : 0;
-    for (const m of this.materials) m.emissiveIntensity += (glowK - m.emissiveIntensity) * Math.min(1, dt * 10);
+    this.turn += (targetTurn - this.turn) * Math.min(1, dt * 10);
+    this.model.rotation.y = this.turn;
 
     this.mixer.update(dt);
+
+    // il busto compensa la rotazione delle gambe, così guarda sempre avanti
+    if (this.spine && Math.abs(this.turn) > 0.01) {
+      this.model.updateMatrixWorld(true);
+      const parentQ = this.spine.parent!.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.root.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(parentQ);
+      this.spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(up.normalize(), -this.turn));
+    }
+
+    // dettagli animati dell'elemento
+    for (const f of this.flicker) f.scale.y = 1 + Math.sin(this.t * 16 + f.id) * 0.25;
+    for (const s of this.spinners) s.o.rotation[s.axis] += s.speed * dt;
+    this.emitParticles(dt);
+    if (this.bolts.length) this.updateBolts();
+    const glowK = this.upperOnceT > 0 ? 0.6 : 0;
+    const joints = this.materials[1] as THREE.MeshToonMaterial;
+    const base = STYLES[this.look.kind].joints.emissiveIntensity ?? 1;
+    joints.emissiveIntensity += (base + glowK * 2 - joints.emissiveIntensity) * Math.min(1, dt * 10);
+  }
+
+  /** fulmini che scorrono tra spalla e mano */
+  private updateBolts() {
+    if (Math.random() > 0.35) return;
+    this.root.updateMatrixWorld(true);
+    const inv = this.root.matrixWorld.clone().invert();
+    ['L', 'R'].forEach((side, i) => {
+      const a = this.bone(`DEF-upper_arm${side}`)!.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+      const b = this.bone(`DEF-hand${side}`)!.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+      const pos = this.bolts[i].geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let k = 0; k < pos.count; k++) {
+        const q = a.clone().lerp(b, k / (pos.count - 1));
+        if (k > 0 && k < pos.count - 1) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08));
+        pos.setXYZ(k, q.x, q.y, q.z);
+      }
+      pos.needsUpdate = true;
+      this.bolts[i].visible = Math.random() > 0.3 && this.root.userData.ghost !== true;
+    });
   }
 }

@@ -6,7 +6,7 @@ export class ThirdPersonCamera {
   pitch = -0.1;
   private ray = new THREE.Raycaster();
   readonly pivot = new THREE.Vector3();
-  private offset = new THREE.Vector3(1.1, 0.45, 4.2);
+  private offset = new THREE.Vector3(0.9, 0.35, 3.4);
 
   constructor(public cam: THREE.PerspectiveCamera) {}
 

@@ -62,7 +62,7 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
-Personaggi 3D e animazioni: **KayKit Adventurers Character Pack** di Kay Lousberg ([kaylousberg.com](https://www.kaylousberg.com)), licenza CC0. I modelli sono stati alleggeriti (solo le animazioni usate) e ricolorati per ogni elemento; si trovano in `public/models`.
+Personaggi: manichino animato della **Universal Animation Library** di [Quaternius](https://quaternius.com), licenza CC0. Il file è stato alleggerito (solo le animazioni usate) e si trova in `public/models/Mannequin.glb`. Ogni eroe ha materiali, giunture luminose, decorazioni e particelle del proprio elemento, definiti in `src/models.ts`.
 
 ## Tecnologie
 
@@ -89,7 +89,7 @@ Poi apri l'indirizzo che compare nel terminale.
 | `src/arena.ts` | Costruzione della mappa e palette dei colori |
 | `src/player.ts` | Movimento del giocatore, salto e schivata |
 | `src/camera.ts` | Telecamera sopra la spalla e mira |
-| `src/models.ts` | Caricamento dei personaggi 3D e animazioni (gambe e busto separati) |
+| `src/models.ts` | Eroi 3D animati: aspetto di ogni elemento, animazioni di gambe e busto separate |
 | `src/character.ts` | Modelli di riserva fatti di forme semplici |
 | `src/heroes.ts` | Statistiche degli eroi (vita, velocità, danni, ricariche) |
 | `src/abilities.ts` | Abilità e ultimate |

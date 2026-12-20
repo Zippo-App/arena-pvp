@@ -156,3 +156,4 @@ table.score tr.me td { color: #ffd26a; }
 .slot small { font-size: 10px; }
 .ability .key { font-size: 11px; line-height: 1.3; }
 body.in-gallery #bottom-left, body.in-gallery #bottom-right, body.in-gallery #crosshair, body.in-gallery #room-badge { display: none; }
+#overlay.gallery { pointer-events: none; }

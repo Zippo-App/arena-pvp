@@ -610,6 +610,12 @@ function useAbilities() {
 
 // --- Sezione "Personaggi": statistiche e anteprima delle abilità ---
 let galleryHero = heroIndex;
+// nell'anteprima si può trascinare col mouse per girare attorno all'eroe
+let galleryOrbit = 0;
+let dragging = false;
+canvas.addEventListener('pointerdown', () => { if (mode === 'gallery') dragging = true; });
+addEventListener('pointerup', () => (dragging = false));
+addEventListener('pointermove', (e) => { if (dragging && mode === 'gallery') galleryOrbit -= e.movementX * 0.01; });
 
 function stat(label: string, value: number, max: number, text: string) {
   return `<div class="stat"><span>${label}</span><div class="bar"><div style="width:${Math.min(100, (value / max) * 100)}%"></div></div><span>${text}</span></div>`;
@@ -624,7 +630,7 @@ function renderGallery() {
   const ab = (key: string, slot: string, name: string, desc: string, cd: string, ult = false) =>
     `<div class="ability"><div class="key ${ult ? 'ult' : ''}">${icons[slot] ?? ''}<br>${key}</div><div><b>${name}</b><small>${desc} <i>${cd}</i></small></div><button data-slot="${slot}">▶ Prova</button></div>`;
   body.innerHTML = `
-    <h3>${h.name}</h3><div class="role">${h.role}</div><p class="desc">${h.desc}</p>
+    <h3>${h.name}</h3><div class="role">${h.role}</div><p class="desc">${h.desc}</p><p class="note">Trascina sulla scena per girare attorno all'eroe.</p>
     ${stat('Vita', h.hp, 280, String(h.hp))}
     ${stat('Velocità', h.speed, 8.5, h.speed.toFixed(1))}
     ${stat('Danni al secondo', dps(h), 160, String(dps(h)))}
@@ -688,6 +694,7 @@ function leaveGallery() {
 }
 
 function preview(slot: string) {
+  galleryOrbit = 0;
   resetGalleryPos();
   abilities.clearWalls();
   player.cdR = player.cdE = player.cdF = 0;
@@ -740,6 +747,12 @@ function frame(time?: number) {
   } else if (mode === 'gallery') {
     player.update(dt, input, tpc.yaw, tpc.pitch, arena.colliders);
     tpc.update(player.body.pos, arena.solids);
+    if (Math.abs(galleryOrbit) > 0.001) {
+      const c = player.body.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+      const off = new THREE.Vector3(0, 0.5, 3.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), tpc.yaw + galleryOrbit);
+      camera.position.copy(c).add(off);
+      camera.lookAt(c);
+    }
     for (const d of dummies) d.update(dt, camera);
     shots.update(dt, arena.solids, liveTargets(), (e) => {
       hud.damageNumber(e.point, camera, e.damage);
