@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildArena, PALETTE } from './arena';
+import { buildArena, loadArena, PALETTE } from './arena';
 import { makeSky, Birds } from './sky';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -51,9 +51,9 @@ scene.add(new THREE.HemisphereLight(0xc8e4ff, 0xa08050, 1.05));
 const sun = new THREE.DirectionalLight(0xffe6c0, 2.7);
 sun.position.set(18, 30, 12);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = sc.bottom = -40; sc.right = sc.top = 40; sc.near = 1; sc.far = 90;
+sc.left = sc.bottom = -50; sc.right = sc.top = 50; sc.near = 1; sc.far = 90;
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 
@@ -89,7 +89,6 @@ const grading = new ShaderPass({
 composer.addPass(grading);
 
 const arena = buildArena();
-setGround(arena.solids.slice());
 scene.add(arena.group);
 const crystal = arena.group.getObjectByName('crystal')!;
 
@@ -230,9 +229,13 @@ function setupHeroHud() {
 // --- Caricamento dei modelli 3D ---
 const menuButtons = ['btn-play', 'btn-gallery'].map((id) => $<HTMLButtonElement>(id));
 for (const b of menuButtons) b.disabled = true;
-menuMsg.textContent = 'Caricamento degli eroi… 0%';
-loadModels((k) => (menuMsg.textContent = `Caricamento degli eroi… ${Math.round(k * 100)}%`))
-  .catch((e) => console.error('Modelli 3D non caricati, uso quelli semplici', e))
+menuMsg.textContent = 'Caricamento di eroi e arena… 0%';
+const loadK = [0, 0];
+const showLoad = () => (menuMsg.textContent = `Caricamento di eroi e arena… ${Math.round(((loadK[0] + loadK[1]) / 2) * 100)}%`);
+Promise.all([
+  loadModels((k) => { loadK[0] = k; showLoad(); }).catch((e) => console.error('Modelli 3D non caricati, uso quelli semplici', e)),
+  loadArena(arena, (k) => { loadK[1] = k; showLoad(); }).then(() => setGround(arena.solids.slice())).catch((e) => console.error('Arena non caricata', e)),
+])
   .finally(() => {
     for (const b of menuButtons) b.disabled = false;
     menuMsg.textContent = '';
@@ -324,11 +327,7 @@ function startSolo() {
   fadeFlash();
   mode = 'solo';
   // manichini per provare la mira: alcuni fermi, altri in movimento
-  const spots: [number, number, number, number][] = [
-    [-6, 0, 12, 0], [6, 0, 12, 0], [0, 0, 6, 3], [0, 2.4, 0, 0],
-    [-12, 0, -4, 4], [12, 0, -4, 4], [0, 0, -18, 6], [27, 3.2, -18, 0],
-  ];
-  dummies = spots.map(([x, y, z, mv]) => new Dummy(new THREE.Vector3(x, y, z), mv));
+  dummies = arena.dummySpots.map(([x, z, mv]) => new Dummy(new THREE.Vector3(x, arena.terrain?.floor(x, z) ?? 0, z), mv));
   for (const d of dummies) scene.add(d.root);
   hud.setRoom('Allenamento');
   $('room-info').textContent = 'Allenamento';
@@ -782,8 +781,8 @@ function liveTargets() {
 }
 
 // anteprima dei personaggi: eroe vicino ai manichini, che mira sempre a quello centrale
-const G_POS = new THREE.Vector3(0, 0, 11);
-const G_TARGET = new THREE.Vector3(0, 1.3, 7);
+const G_POS = arena.gallery.pos;
+const G_TARGET = arena.gallery.target;
 
 /** punto mirato: il centro dello schermo, oppure il manichino centrale nell'anteprima */
 function aimAt(withTargets = true) {
@@ -845,7 +844,7 @@ function handPos() {
 
 /** groundHeight: altezza del terreno sotto un punto (cima dei blocchi o pavimento) */
 function groundHeight(p: THREE.Vector3) {
-  let y = 0;
+  let y = arena.terrain?.ground(p.x, p.z, p.y + 0.3) ?? 0;
   for (const c of arena.colliders) {
     if (p.x >= c.min.x && p.x <= c.max.x && p.z >= c.min.z && p.z <= c.max.z && c.max.y <= p.y + 0.3 && c.max.y > y) y = c.max.y;
   }
@@ -1011,6 +1010,7 @@ function updateMeteor(dt: number) {
 
 
 const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug: ultimate sempre carica, per le prove
+if (DEBUG) Object.assign(window, { __pos: () => player.body.pos.toArray().map((v) => +v.toFixed(2)), __yaw: (y: number) => (tpc.yaw = y) });
 if (DEBUG) (window as unknown as { __game: unknown }).__game = { player: () => player, remotes: () => remotes };
 
 function useAbilities() {
@@ -1088,7 +1088,7 @@ function openGallery() {
   mode = 'gallery';
   galleryHero = heroIndex;
   // manichini vicini e affiancati: anche i colpi a ventaglio vanno a segno
-  dummies = [-1.1, 0, 1.1].map((x) => new Dummy(new THREE.Vector3(x, 0, G_TARGET.z)));
+  dummies = [-1.1, 0, 1.1].map((x) => new Dummy(new THREE.Vector3(G_TARGET.x + x, arena.terrain?.floor(G_TARGET.x + x, G_TARGET.z) ?? 0, G_TARGET.z)));
   for (const d of dummies) d.immortal = true;
   for (const d of dummies) scene.add(d.root);
   galleryPlayer();
@@ -1248,7 +1248,7 @@ function frame(time?: number) {
   fx.update(dt);
   tweens.update(dt);
   crystal.rotation.y += dt * 0.8;
-  crystal.position.y = 5.6 + Math.sin(t * 1.5) * 0.25;
+  crystal.position.y = crystal.userData.baseY + Math.sin(t * 1.5) * 0.25;
   hud.update(dt);
   input.endFrame();
 

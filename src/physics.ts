@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Terrain } from './terrain';
 
 export const GRAVITY = 26;
 
@@ -8,16 +9,43 @@ export interface Body {
   radius: number;
   height: number;
   grounded: boolean;
+  /** posizione prima dell'ultimo spostamento (serve per scivolare lungo le rocce) */
+  prev?: THREE.Vector3;
 }
+
+let terrain: Terrain | null = null;
+/** collisioni con il modello dell'arena (rocce, colline, montagne) */
+export function setTerrain(t: Terrain) { terrain = t; }
+export const getTerrain = () => terrain;
 
 const STEP = 0.4;
 
 /** Risolve le collisioni di un cilindro verticale contro i box statici dell'arena. */
 export function collide(body: Body, boxes: THREE.Box3[]) {
   const { pos, vel, radius: r, height: h } = body;
+  const wasGrounded = body.grounded;
   body.grounded = false;
 
-  if (pos.y <= 0) { pos.y = 0; if (vel.y < 0) vel.y = 0; body.grounded = true; }
+  const t = terrain;
+  if (t) {
+    // pareti di roccia: si scivola lungo l'asse libero
+    const prev = body.prev;
+    if (prev && t.blockedDisc(pos.x, pos.z, pos.y, h, r) && !t.blockedDisc(prev.x, prev.z, pos.y, h, r)) {
+      if (!t.blockedDisc(pos.x, prev.z, pos.y, h, r)) pos.z = prev.z;
+      else if (!t.blockedDisc(prev.x, pos.z, pos.y, h, r)) pos.x = prev.x;
+      else { pos.x = prev.x; pos.z = prev.z; }
+    }
+    // si cerca il suolo partendo dalla quota più alta tra prima e dopo il passo: a velocità alte non si attraversa il terreno
+    const g = t.ground(pos.x, pos.z, Math.max(pos.y, prev ? prev.y : pos.y));
+    if (g !== null) {
+      // a terra, anche scendendo un pendio (resta incollato se era già a terra)
+      if (pos.y <= g || (wasGrounded && vel.y <= 0 && pos.y - g < 0.45)) {
+        pos.y = g;
+        if (vel.y < 0) vel.y = 0;
+        body.grounded = true;
+      }
+    }
+  } else if (pos.y <= 0) { pos.y = 0; if (vel.y < 0) vel.y = 0; body.grounded = true; }
 
   for (const b of boxes) {
     const cx = THREE.MathUtils.clamp(pos.x, b.min.x, b.max.x);
@@ -58,7 +86,7 @@ export function collide(body: Body, boxes: THREE.Box3[]) {
 
 /** Controlla se un punto è dentro un ostacolo solido. */
 export function pointBlocked(p: THREE.Vector3, boxes: THREE.Box3[]) {
-  if (p.y < 0) return true;
+  if (terrain ? terrain.solid(p.x, p.y, p.z) : p.y < 0) return true;
   for (const b of boxes) if (b.containsPoint(p)) return true;
   return false;
 }

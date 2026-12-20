@@ -66,6 +66,8 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
+Arena: modello dipinto a mano fornito dal proprietario del progetto (valle con rovine circondata da montagne), alleggerito da 200 MB a ~9 MB e scalato alle dimensioni di gioco (`public/models/arena.glb`). Le collisioni usano una griglia precalcolata dal modello (`public/models/arena-grid.bin`, letta da `src/terrain.ts`): le montagne fanno da confine.
+
 Eroi (Oren, Ignis, Bree, Koralia): modelli in stile dipinto a mano forniti dal proprietario del progetto, alleggeriti (da ~50 MB a ~1 MB) e con scheletro aggiunto automaticamente; si trovano in `public/models/heroes/`. Lo scheletro è quello dei **Universal Base Characters** e le animazioni sono della **Universal Animation Library** 1 e 2 di [Quaternius](https://quaternius.com) (CC0), in `public/models/Anims.glb` e `Anims2.glb`. L'animazione di ogni abilità è definita in `src/models.ts`.
 
 ## Tecnologie
@@ -90,7 +92,8 @@ Poi apri l'indirizzo che compare nel terminale.
 | File | Cosa fa |
 |---|---|
 | `src/main.ts` | Avvio del gioco e ciclo principale |
-| `src/arena.ts` | Costruzione della mappa e palette dei colori |
+| `src/arena.ts` | Caricamento del modello dell'arena, punti di partenza e palette |
+| `src/terrain.ts` | Collisioni con il terreno dell'arena (griglia a strati) |
 | `src/player.ts` | Movimento del giocatore, salto e schivata |
 | `src/camera.ts` | Telecamera sopra la spalla e mira |
 | `src/models.ts` | Eroi 3D animati: aspetto di ogni elemento, animazioni di gambe e busto separate |

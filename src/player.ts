@@ -184,6 +184,7 @@ export class Player {
       b.vel.y -= g * dt;
     }
 
+    (b.prev ??= new THREE.Vector3()).copy(b.pos);
     b.pos.addScaledVector(b.vel, dt);
     collide(b, colliders);
 
