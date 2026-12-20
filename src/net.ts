@@ -13,7 +13,7 @@ export interface PlayerState {
   a: number; // 1 se sta sparando
   g: number; // 1 se è a terra
   dead: number; // 1 se è morto
-  m: number; // numero dello scontro
+  m: number; // round in corso (seq)
   fl: string; // stati visibili (armatura, scatti, aure…): vedi AnimatedHero.setStatus
   k: number; // uccisioni
   d: number; // morti
@@ -22,7 +22,18 @@ export interface PlayerState {
 /** k: 'base' (attacco base dell'eroe h) oppure il nome di un colpo speciale */
 export interface ShotMsg { o: [number, number, number]; t: [number, number, number]; h: number; k: string }
 export interface HitMsg { dmg: number; kb?: [number, number, number]; slow?: number }
-export interface EndMsg { m: number; winner: string }
+/** configurazione della partita, scelta da chi crea la lobby. bo = round da vincere al meglio di (0 = infinita) */
+export interface MatchCfg { bo: 0 | 1 | 3 | 5; timer: boolean; size: 1 | 2 | 3 }
+/** un giocatore nella lobby. team -1 = in attesa (squadre piene o partita in corso) */
+export interface LobbyPlayer { id: string; name: string; hero: number; team: -1 | 0 | 1; ready: boolean }
+/** stato della lobby, deciso e inviato da chi la ospita (host) */
+export interface LobbyMsg { host: string; cfg: MatchCfg; players: LobbyPlayer[]; phase: 'lobby' | 'match'; score: [number, number]; round: number; seq: number }
+/** un giocatore comunica all'host nome, eroe, squadra voluta e se è pronto */
+export interface MeMsg { name: string; hero: number; ready: boolean; team?: 0 | 1 }
+/** inizio di un round: seq è un numero sempre crescente che identifica il round */
+export interface RoundMsg { seq: number; round: number }
+/** fine di un round: winner -1 = pareggio */
+export interface RoundEndMsg { seq: number; round: number; winner: -1 | 0 | 1; score: [number, number]; final: boolean; reason: 'ko' | 'time' | 'stop' | 'left' }
 export interface KillMsg { victim: string; killer: string }
 
 export const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -92,7 +103,7 @@ function localTransport(code: string): Transport {
   };
   const beat = setInterval(() => {
     post('_ping', null);
-    for (const [p, t] of peers) if (performance.now() - t > 3000) { peers.delete(p); leave(p); }
+    for (const [p, t] of peers) if (performance.now() - t > 10000) { peers.delete(p); leave(p); }
   }, 500);
   return {
     selfId: Promise.resolve(id),
@@ -114,13 +125,18 @@ function localTransport(code: string): Transport {
 export class Net {
   private t: Transport;
   selfId = '';
+  /** si risolve quando conosciamo il nostro identificativo */
+  ready: Promise<string>;
 
   onState: (id: string, s: PlayerState) => void = () => {};
   onShot: (id: string, s: ShotMsg) => void = () => {};
   onHit: (from: string, h: HitMsg) => void = () => {};
   onKill: (k: KillMsg) => void = () => {};
   onAbility: (id: string, a: AbilityMsg) => void = () => {};
-  onEnd: (e: EndMsg) => void = () => {};
+  onLobby: (l: LobbyMsg, from: string) => void = () => {};
+  onMe: (m: MeMsg, from: string) => void = () => {};
+  onRound: (r: RoundMsg, from: string) => void = () => {};
+  onRoundEnd: (r: RoundEndMsg, from: string) => void = () => {};
   onLeave: (id: string) => void = () => {};
   onJoin: (id: string) => void = () => {};
 
@@ -131,10 +147,13 @@ export class Net {
     this.t.on('hit', (h, id) => this.onHit(id, h));
     this.t.on('kill', (k) => this.onKill(k));
     this.t.on('ab', (a, id) => this.onAbility(id, a));
-    this.t.on('end', (e) => this.onEnd(e));
+    this.t.on('lob', (l, id) => this.onLobby(l, id));
+    this.t.on('me', (m, id) => this.onMe(m, id));
+    this.t.on('rnd', (r, id) => this.onRound(r, id));
+    this.t.on('rend', (r, id) => this.onRoundEnd(r, id));
     this.t.onJoin((id) => this.onJoin(id));
     this.t.onLeave((id) => this.onLeave(id));
-    this.t.selfId.then((id) => (this.selfId = id));
+    this.ready = this.t.selfId.then((id) => (this.selfId = id));
   }
 
   get peerCount() { return this.t.peerCount(); }
@@ -144,7 +163,10 @@ export class Net {
   sendHit(target: string, h: HitMsg) { this.t.send('hit', h, target); }
   sendKill(k: KillMsg) { this.t.send('kill', k); }
   sendAbility(a: AbilityMsg) { this.t.send('ab', a); }
-  sendEnd(e: EndMsg) { this.t.send('end', e); }
+  sendLobby(l: LobbyMsg) { this.t.send('lob', l); }
+  sendMe(m: MeMsg, host: string) { this.t.send('me', m, host); }
+  sendRound(r: RoundMsg) { this.t.send('rnd', r); }
+  sendRoundEnd(r: RoundEndMsg) { this.t.send('rend', r); }
 
   leave() { this.t.leave(); }
 }

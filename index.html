@@ -22,6 +22,7 @@
       <div id="damage-layer"></div>
       <div id="vignette"></div>
       <div id="room-badge"></div>
+      <div id="round-bar"></div>
       <div id="killfeed"></div>
       <div id="death"></div>
       <div id="scoreboard"><h2>CLASSIFICA</h2><table><thead><tr><th>Giocatore</th><th>Uccisioni</th><th>Morti</th></tr></thead><tbody></tbody></table></div>
@@ -31,19 +32,41 @@
       <div class="panel" id="menu">
         <h1>ARENA PVP</h1>
         <p class="sub">Prototipo · multiplayer tra amici</p>
-        <label class="field">Il tuo nome<input id="name" maxlength="14" autocomplete="off" /></label>
-        <div class="field">Scegli l'eroe <a href="#" id="open-gallery">Vedi tutti i personaggi →</a></div>
-        <div class="heroes small" id="hero-pick"></div>
-        <div class="row">
-          <button id="btn-create">Crea partita</button>
-          <button id="btn-solo" class="ghost">Allenamento</button>
+        <div class="col big">
+          <button id="btn-play">Gioca</button>
+          <button id="btn-gallery" class="ghost">Personaggi</button>
+          <button id="btn-settings" class="ghost">Impostazioni</button>
         </div>
+        <p id="menu-msg"></p>
+      </div>
+
+      <div class="panel hidden" id="setup">
+        <h2 class="title">NUOVA PARTITA</h2>
+        <div class="opt"><span>Formato</span><div class="seg" data-opt="bo">
+          <button data-v="1">Bo1</button><button data-v="3">Bo3</button><button data-v="5">Bo5</button><button data-v="0">Infinita</button>
+        </div></div>
+        <div class="opt"><span>Limite di 60 s a round</span><div class="seg" data-opt="timer">
+          <button data-v="1">Sì</button><button data-v="0">No</button>
+        </div></div>
+        <div class="opt"><span>Modalità</span><div class="seg" data-opt="size">
+          <button data-v="1">1v1</button><button data-v="2">2v2</button><button data-v="3">3v3</button>
+        </div></div>
+        <p class="note" id="setup-note"></p>
+        <div class="row"><button id="btn-create">Crea lobby</button></div>
         <div class="row">
           <input id="code" placeholder="CODICE" maxlength="4" autocomplete="off" />
-          <button id="btn-join">Entra</button>
+          <button id="btn-join" class="ghost">Entra con codice</button>
         </div>
-        <div class="row"><button id="btn-gallery" class="ghost">Personaggi</button></div>
-        <p id="menu-msg"></p>
+        <div class="row">
+          <button id="btn-solo" class="ghost">Allenamento</button>
+          <button id="setup-back" class="ghost">Indietro</button>
+        </div>
+      </div>
+
+      <div class="panel hidden" id="settings">
+        <h2 class="title">IMPOSTAZIONI</h2>
+        <label class="field">Il tuo nome<input id="name" maxlength="14" autocomplete="off" /></label>
+        <label class="field">Sensibilità del mouse <b id="sens-val"></b><input id="sens" type="range" min="0.4" max="2.5" step="0.1" /></label>
         <ul class="keys">
           <li><b>WASD</b> muoviti</li>
           <li><b>Mouse</b> mira</li>
@@ -56,6 +79,29 @@
           <li><b>Shift</b> schivata</li>
           <li><b>Tab</b> classifica</li>
         </ul>
+        <div class="row"><button id="settings-back">Fatto</button></div>
+      </div>
+
+      <div class="panel hidden" id="lobby">
+        <h2 class="title">LOBBY</h2>
+        <p class="code-line">Codice lobby <b id="lobby-code"></b></p>
+        <p id="lobby-cfg"></p>
+        <div class="teams">
+          <div class="team t0"><h3>Squadra Blu</h3><ul id="team-0"></ul></div>
+          <div class="team t1"><h3>Squadra Rossa</h3><ul id="team-1"></ul></div>
+        </div>
+        <ul id="team-wait"></ul>
+        <label class="field">Il tuo nome<input id="lobby-name" maxlength="14" autocomplete="off" /></label>
+        <div class="field">Scegli l'eroe <a href="#" id="open-gallery">Vedi tutti i personaggi →</a></div>
+        <div class="heroes small" id="hero-pick"></div>
+        <p id="lobby-msg"></p>
+        <div class="row">
+          <button id="btn-ready">Pronto</button>
+          <button id="btn-invite" class="ghost">Invita (link)</button>
+          <button id="btn-code" class="ghost">Copia codice</button>
+          <button id="btn-team" class="ghost">Cambia squadra</button>
+          <button id="btn-leave" class="ghost">Esci</button>
+        </div>
       </div>
 
       <div class="panel side hidden" id="gallery">
@@ -73,18 +119,18 @@
         <p id="room-info"></p>
         <div class="col">
           <button id="play">Riprendi</button>
-          <button id="btn-copy" class="ghost">Copia link d'invito</button>
+          <button id="btn-copy" class="ghost">Invita</button>
+          <button id="btn-stop" class="ghost hidden">Termina la partita</button>
           <button id="btn-quit" class="ghost">Esci al menu</button>
         </div>
-        <p class="note">L'eroe si può cambiare solo alla fine dello scontro.</p>
+        <p class="note" id="pause-note">L'eroe si può cambiare solo alla fine della partita, nella lobby.</p>
       </div>
 
       <div class="panel hidden" id="results">
-        <h1 id="results-title">FINE SCONTRO</h1>
+        <h1 id="results-title">FINE PARTITA</h1>
+        <p id="results-score"></p>
         <table class="score" id="results-table"></table>
-        <div class="field">Scegli l'eroe per il prossimo scontro</div>
-        <div class="heroes small" id="hero-next"></div>
-        <p id="results-timer"></p>
+        <div class="row"><button id="btn-back-lobby">Torna alla lobby</button></div>
       </div>
     </div>
 

@@ -35,7 +35,7 @@ export class Input {
     });
   }
 
-  lock() { this.canvas.requestPointerLock(); }
+  lock() { void (this.canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
   down(code: string) { return this.keys.has(code); }
   /** true solo nel frame in cui il tasto è stato premuto */
   hit(code: string) { return this.pressed.has(code); }

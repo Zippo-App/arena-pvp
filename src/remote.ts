@@ -13,6 +13,8 @@ class NameTag {
   private canvas = document.createElement('canvas');
   private tex: THREE.CanvasTexture;
   private key = '';
+  /** compagno di squadra: barra verde invece che rossa */
+  ally = false;
 
   constructor(private color: number) {
     this.canvas.width = 256; this.canvas.height = 80;
@@ -24,7 +26,7 @@ class NameTag {
   }
 
   draw(name: string, hpFrac: number) {
-    const key = `${name}|${Math.round(hpFrac * 50)}`;
+    const key = `${name}|${Math.round(hpFrac * 50)}|${this.ally}`;
     if (key === this.key) return;
     this.key = key;
     const g = this.canvas.getContext('2d')!;
@@ -38,7 +40,7 @@ class NameTag {
     g.fillText(name, 128, 36);
     g.fillStyle = '#1b1418';
     g.fillRect(48, 50, 160, 16);
-    g.fillStyle = '#ff6a4a';
+    g.fillStyle = this.ally ? '#6ad06a' : '#ff6a4a';
     g.fillRect(51, 53, 154 * hpFrac, 10);
     this.tex.needsUpdate = true;
   }
@@ -70,6 +72,16 @@ export class RemotePlayer {
     scene.add(this.model.root);
   }
 
+  /** false = non partecipa al round in corso (spettatore o in attesa): non si vede */
+  active = true;
+  private ally = false;
+  setAlly(on: boolean) {
+    if (on === this.ally) return;
+    this.ally = on;
+    this.tag.ally = on;
+    if (this.state) this.tag.draw(this.state.n, Math.max(0, this.state.hp) / this.hero.hp);
+  }
+
   get name() { return this.state?.n ?? '...'; }
   get alive() { return !!this.state && !this.state.dead; }
   /** si può colpire: vivo e non sotto terra */
@@ -86,7 +98,8 @@ export class RemotePlayer {
   update(dt: number) {
     const s = this.state;
     if (!s || this.snaps.length === 0) return;
-    this.model.root.visible = true;
+    this.model.root.visible = this.active;
+    if (!this.active) return;
     this.model.setStatus(s.dead ? '' : s.fl ?? '');
 
     const rt = performance.now() - INTERP_DELAY;
@@ -119,6 +132,7 @@ export class RemotePlayer {
     this.scene.remove(old);
     this.scene.add(this.model.root);
     this.tag = new NameTag(this.hero.look.glow);
+    this.tag.ally = this.ally;
     this.tag.sprite.position.y = 2.6;
     this.model.root.add(this.tag.sprite);
   }

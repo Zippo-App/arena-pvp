@@ -12,9 +12,9 @@ import { Player } from './player';
 import { Dummy, Projectiles } from './combat';
 import { Effects, Tweens, explosion, setGround } from './fx';
 import { Hud } from './hud';
-import { Net, randomRoomCode, ROOM_CODE_CHARS, type PlayerState } from './net';
+import { Net, randomRoomCode, ROOM_CODE_CHARS, type PlayerState, type LobbyMsg, type MatchCfg, type MeMsg, type RoundMsg, type RoundEndMsg } from './net';
 import { RemotePlayer } from './remote';
-import { HEROES, SPECIAL_SHOTS, ULT_DAMAGE, MATCH_KILLS, dps, type ShotDef, type Slot } from './heroes';
+import { HEROES, SPECIAL_SHOTS, ULT_DAMAGE, ROUND_TIME, dps, type ShotDef, type Slot } from './heroes';
 import { Abilities, ABILITY, type AbilityMsg, type AoeTarget } from './abilities';
 import { pointBlocked } from './physics';
 import { loadModels, setAvatarFx, SLAB_TIMING } from './models';
@@ -73,7 +73,7 @@ scene.add(arena.group);
 const crystal = arena.group.getObjectByName('crystal')!;
 
 // --- Stato di gioco ---
-type Mode = 'menu' | 'gallery' | 'solo' | 'online';
+type Mode = 'menu' | 'gallery' | 'solo' | 'lobby' | 'online';
 let mode: Mode = 'menu';
 let net: Net | null = null;
 const remotes = new Map<string, RemotePlayer>();
@@ -90,13 +90,24 @@ let player = makePlayer(heroIndex);
 let myName = '';
 let kills = 0;
 let deaths = 0;
-let respawnAt = 0; // istante (ms) del respawn, in tempo reale
-let killerName = '';
 let dummies: Dummy[] = [];
-// scontro: chi arriva per primo a MATCH_KILLS uccisioni vince
-let matchNo = 0;
+
+// partita a round: lo stato della lobby lo decide chi la ospita (host)
+let lobby: LobbyMsg | null = null;
+let isHost = false;
+let myReady = false;
+let wantTeam: 0 | 1 | undefined;
+/** round in corso (numero sempre crescente, anche tra partite diverse) */
+let roundSeq = 0;
+/** true quando non si può combattere: conto alla rovescia, fine round, lobby */
 let intermission = false;
-let nextMatchAt = 0;
+let roundLive = false;
+let roundOver = false;
+let roundStartAt = 0;
+let countdownUntil = 0;
+let lobbyWaitStart = 0;
+/** durata del round; ?roundtime=10 nell'indirizzo per le prove */
+const roundTime = Number(new URLSearchParams(location.search).get('roundtime')) || ROUND_TIME;
 
 const SEND_RATE = 1 / 20;
 let fireCd = 0;
@@ -106,7 +117,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const overlay = $('overlay');
-const panels = ['menu', 'gallery', 'pause', 'results'].map((id) => $(id));
+const panels = ['menu', 'setup', 'settings', 'lobby', 'gallery', 'pause', 'results'].map((id) => $(id));
 const showPanel = (id: string | null) => {
   for (const p of panels) p.classList.toggle('hidden', p.id !== id);
   overlay.classList.toggle('hidden', id === null);
@@ -114,23 +125,42 @@ const showPanel = (id: string | null) => {
   document.body.classList.toggle('in-gallery', id === 'gallery');
 };
 const nameInput = $<HTMLInputElement>('name');
+const lobbyName = $<HTMLInputElement>('lobby-name');
 const codeInput = $<HTMLInputElement>('code');
 const menuMsg = $('menu-msg');
+const TEAM_NAMES = ['Blu', 'Rossa'];
 
-nameInput.value = localStorage.getItem('arena-name') ?? `Eroe${Math.floor(Math.random() * 900 + 100)}`;
+myName = localStorage.getItem('arena-name') ?? `Eroe${Math.floor(Math.random() * 900 + 100)}`;
+nameInput.value = lobbyName.value = myName;
 const hashCode = location.hash.slice(1).toUpperCase();
-if (hashCode) {
-  codeInput.value = hashCode;
-  menuMsg.textContent = `Sei stato invitato nella stanza ${hashCode}: premi "Entra"`;
-}
 codeInput.addEventListener('input', () => {
   codeInput.value = [...codeInput.value.toUpperCase()].filter((c) => ROOM_CODE_CHARS.includes(c)).join('');
 });
+
+function setName(v: string) {
+  myName = v.trim().slice(0, 14) || 'Eroe';
+  localStorage.setItem('arena-name', myName);
+}
+nameInput.addEventListener('change', () => { setName(nameInput.value); lobbyName.value = myName; });
+lobbyName.addEventListener('change', () => { setName(lobbyName.value); nameInput.value = myName; sendMe(); });
+
+// sensibilità del mouse (1 = normale)
+const sens = $<HTMLInputElement>('sens');
+const applySens = () => {
+  const k = Number(sens.value);
+  input.sensitivity = 0.0022 * k;
+  $('sens-val').textContent = k.toFixed(1);
+  localStorage.setItem('arena-sens', String(k));
+};
+sens.value = localStorage.getItem('arena-sens') ?? '1';
+applySens();
+sens.addEventListener('input', applySens);
 
 function setHero(i: number) {
   heroIndex = i;
   localStorage.setItem('arena-hero', String(i));
   document.querySelectorAll('.heroes .hero-card').forEach((el) => el.classList.toggle('sel', Number((el as HTMLElement).dataset.i) === i));
+  if (net && lobby?.phase !== 'match') sendMe();
 }
 
 function heroCards(containerId: string) {
@@ -147,7 +177,6 @@ function heroCards(containerId: string) {
   });
 }
 heroCards('hero-pick');
-heroCards('hero-next');
 
 function setupHeroHud() {
   const h = player.hero;
@@ -162,57 +191,117 @@ function setupHeroHud() {
 }
 
 // --- Caricamento dei modelli 3D ---
-const menuButtons = ['btn-create', 'btn-solo', 'btn-join', 'btn-gallery'].map((id) => $<HTMLButtonElement>(id));
+const menuButtons = ['btn-play', 'btn-gallery'].map((id) => $<HTMLButtonElement>(id));
 for (const b of menuButtons) b.disabled = true;
-const oldMsg = menuMsg.textContent;
 menuMsg.textContent = 'Caricamento degli eroi… 0%';
 loadModels((k) => (menuMsg.textContent = `Caricamento degli eroi… ${Math.round(k * 100)}%`))
   .catch((e) => console.error('Modelli 3D non caricati, uso quelli semplici', e))
   .finally(() => {
     for (const b of menuButtons) b.disabled = false;
-    menuMsg.textContent = oldMsg;
+    menuMsg.textContent = '';
+    // link d'invito: si entra direttamente nella lobby
+    if (hashCode.length === 4) void joinLobby(hashCode, false);
   });
 
-function readName() {
-  myName = nameInput.value.trim().slice(0, 14) || 'Eroe';
-  localStorage.setItem('arena-name', myName);
+// --- Home, impostazioni e nuova partita ---
+const DEFAULT_CFG: MatchCfg = { bo: 3, timer: true, size: 1 };
+let cfgSel: MatchCfg = { ...DEFAULT_CFG, ...JSON.parse(localStorage.getItem('arena-cfg') ?? '{}') };
+
+function renderSetup() {
+  document.querySelectorAll<HTMLElement>('#setup .seg').forEach((seg) => {
+    const key = seg.dataset.opt as keyof MatchCfg;
+    const cur = key === 'timer' ? (cfgSel.timer ? '1' : '0') : String(cfgSel[key]);
+    seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('sel', b.dataset.v === cur));
+  });
+  const need = cfgSel.bo ? `vince la squadra che conquista per prima ${Math.ceil(cfgSel.bo / 2)} round` : "si gioca finché l'host non termina la partita";
+  $('setup-note').textContent = `${cfgText(cfgSel)}: ${need}.` + (cfgSel.timer ? ' Allo scadere dei 60 secondi vince il round chi ha più vita.' : '');
+}
+document.querySelectorAll<HTMLElement>('#setup .seg').forEach((seg) => {
+  seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => {
+    const v = Number(b.dataset.v);
+    if (seg.dataset.opt === 'bo') cfgSel.bo = v as MatchCfg['bo'];
+    if (seg.dataset.opt === 'timer') cfgSel.timer = v === 1;
+    if (seg.dataset.opt === 'size') cfgSel.size = v as MatchCfg['size'];
+    localStorage.setItem('arena-cfg', JSON.stringify(cfgSel));
+    renderSetup();
+  }));
+});
+
+function cfgText(c: MatchCfg) {
+  return `${c.size}v${c.size} · ${c.bo ? 'Bo' + c.bo : 'Partita infinita'} · ${c.timer ? 'round da 60 s' : 'round senza limite di tempo'}`;
 }
 
-$('btn-solo').addEventListener('click', () => { readName(); start('solo'); });
-$('btn-create').addEventListener('click', () => { readName(); start('online', randomRoomCode()); });
+$('btn-play').addEventListener('click', () => { renderSetup(); showPanel('setup'); });
+$('btn-settings').addEventListener('click', () => showPanel('settings'));
+$('settings-back').addEventListener('click', () => { setName(nameInput.value); lobbyName.value = myName; showPanel('menu'); });
+$('setup-back').addEventListener('click', () => showPanel('menu'));
+$('btn-solo').addEventListener('click', () => startSolo());
+$('btn-create').addEventListener('click', () => void joinLobby(randomRoomCode(), true));
 $('btn-join').addEventListener('click', () => {
-  readName();
-  if (codeInput.value.length !== 4) { menuMsg.textContent = 'Il codice è di 4 caratteri'; return; }
-  start('online', codeInput.value);
+  if (codeInput.value.length !== 4) { $('setup-note').textContent = 'Il codice è di 4 caratteri'; return; }
+  void joinLobby(codeInput.value, false);
 });
 codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
+
+// --- Pausa ---
 $('play').addEventListener('click', () => input.lock());
-$('btn-quit').addEventListener('click', () => {
+const quit = () => {
   net?.leave();
   history.replaceState(null, '', location.pathname + location.search);
   location.reload();
-});
-$('btn-copy').addEventListener('click', async () => {
+};
+$('btn-quit').addEventListener('click', quit);
+$('btn-leave').addEventListener('click', quit);
+async function invite(btn: HTMLElement, label: string) {
   if (!net) return;
-  const url = `${location.origin}${location.pathname}#${net.code}`;
-  await navigator.clipboard.writeText(url).catch(() => {});
-  $('btn-copy').textContent = 'Link copiato!';
-  setTimeout(() => ($('btn-copy').textContent = "Copia link d'invito"), 1500);
+  const url = `${location.origin}${location.pathname}${location.search}#${net.code}`;
+  const ok = await navigator.clipboard.writeText(url).then(() => true, () => false);
+  btn.textContent = ok ? 'Link copiato!' : 'Copia non riuscita';
+  if (!ok) $('lobby-msg').textContent = url;
+  setTimeout(() => (btn.textContent = label), 1500);
+}
+$('btn-copy').addEventListener('click', () => void invite($('btn-copy'), 'Invita'));
+$('btn-invite').addEventListener('click', () => void invite($('btn-invite'), 'Invita (link)'));
+$('btn-code').addEventListener('click', async () => {
+  if (!net) return;
+  const ok = await navigator.clipboard.writeText(net.code).then(() => true, () => false);
+  $('btn-code').textContent = ok ? 'Codice copiato!' : net.code;
+  setTimeout(() => ($('btn-code').textContent = 'Copia codice'), 1500);
 });
-canvas.addEventListener('click', () => { if ((mode === 'solo' || mode === 'online') && !intermission && !input.locked) input.lock(); });
+$('btn-stop').addEventListener('click', () => { if (isHost && lobby?.phase === 'match') hostEndRound(-1, 'stop'); });
+canvas.addEventListener('click', () => { if ((mode === 'solo' || mode === 'online') && !input.locked) input.lock(); });
 
 document.addEventListener('pointerlockchange', () => {
   if (mode !== 'solo' && mode !== 'online') return;
-  if (intermission) return;
-  if (input.locked) $('play').textContent = 'Riprendi';
-  showPanel(input.locked ? null : 'pause');
+  if (input.locked) { $('play').textContent = 'Riprendi'; showPanel(null); return; }
+  $('btn-stop').classList.toggle('hidden', !(isHost && lobby?.phase === 'match' && lobby.cfg.bo === 0));
+  $('btn-copy').classList.toggle('hidden', mode !== 'online');
+  showPanel('pause');
 });
 
-function placePlayer() {
+// --- Allenamento ---
+function startSolo() {
+  leaveGallery();
+  mode = 'solo';
+  // manichini per provare la mira: alcuni fermi, altri in movimento
+  const spots: [number, number, number, number][] = [
+    [-6, 0, 12, 0], [6, 0, 12, 0], [0, 0, 6, 3], [0, 2.4, 0, 0],
+    [-12, 0, -4, 4], [12, 0, -4, 4], [0, 0, -18, 6], [27, 3.2, -18, 0],
+  ];
+  dummies = spots.map(([x, y, z, mv]) => new Dummy(new THREE.Vector3(x, y, z), mv));
+  for (const d of dummies) scene.add(d.root);
+  hud.setRoom('Allenamento');
+  $('room-info').textContent = 'Modalità allenamento · per cambiare eroe esci al menu';
+  const sp = arena.spawns[Math.floor(Math.random() * arena.spawns.length)];
+  placePlayer(heroIndex, sp);
+  showPanel(null);
+  input.lock();
+}
+
+function placePlayer(hero: number, sp: THREE.Vector3) {
   scene.remove(player.model.root);
-  player = makePlayer(heroIndex);
+  player = makePlayer(hero);
   scene.add(player.model.root);
-  const sp = pickSpawn();
   const yaw = sp.z > 0 ? 0 : Math.PI;
   player.respawn(sp, yaw);
   player.protection = 0;
@@ -221,149 +310,378 @@ function placePlayer() {
   setupHeroHud();
 }
 
-function start(m: 'solo' | 'online', code?: string) {
+// --- Lobby ---
+const me = () => (net && lobby ? lobby.players.find((p) => p.id === net!.selfId) : undefined);
+const teamOf = (id: string) => lobby?.players.find((p) => p.id === id)?.team ?? -1;
+const myTeam = () => (net ? teamOf(net.selfId) : -1);
+const teamCount = (t: number) => lobby?.players.filter((p) => p.team === t).length ?? 0;
+
+async function joinLobby(code: string, host: boolean) {
   leaveGallery();
-  mode = m;
-  if (m === 'solo') {
-    // manichini per provare la mira: alcuni fermi, altri in movimento
-    const spots: [number, number, number, number][] = [
-      [-6, 0, 12, 0], [6, 0, 12, 0], [0, 0, 6, 3], [0, 2.4, 0, 0],
-      [-12, 0, -4, 4], [12, 0, -4, 4], [0, 0, -18, 6], [27, 3.2, -18, 0],
-    ];
-    dummies = spots.map(([x, y, z, mv]) => new Dummy(new THREE.Vector3(x, y, z), mv));
-    for (const d of dummies) scene.add(d.root);
-    hud.setRoom('Allenamento');
-    $('btn-copy').classList.add('hidden');
-    $('room-info').textContent = 'Modalità allenamento · per cambiare eroe esci al menu';
-  } else {
-    net = new Net(code!, new URLSearchParams(location.search).has('locale'));
-    history.replaceState(null, '', `${location.search}#${code}`);
-    $('room-info').innerHTML = `Codice stanza<b>${code}</b>Condividilo con i tuoi amici`;
-    setupNet(net);
-  }
-  placePlayer();
-  showPanel(null);
-  input.lock();
-  updateRoomBadge();
+  setName(lobbyName.value || myName);
+  net = new Net(code, new URLSearchParams(location.search).has('locale'));
+  setupNet(net);
+  history.replaceState(null, '', `${location.search}#${code}`);
+  $('lobby-code').textContent = code;
+  $('room-info').innerHTML = `Codice stanza<b>${code}</b>`;
+  mode = 'lobby';
+  myReady = false;
+  lobby = null;
+  lobbyWaitStart = performance.now();
+  showPanel('lobby');
+  renderLobby();
+  await net.ready;
+  if (host) becomeHost({ host: net.selfId, cfg: { ...cfgSel }, players: [], phase: 'lobby', score: [0, 0], round: 0, seq: 1 });
 }
 
-/** sceglie lo spawn più lontano dagli avversari vivi */
-function pickSpawn() {
-  const enemies = [...remotes.values()].filter((r) => r.alive).map((r) => r.model.root.position);
-  if (enemies.length === 0) return arena.spawns[Math.floor(Math.random() * arena.spawns.length)];
-  let best = arena.spawns[0], bestD = -1;
-  for (const s of arena.spawns) {
-    const d = Math.min(...enemies.map((e) => e.distanceTo(s)));
-    if (d > bestD) { bestD = d; best = s; }
+function myInfo(): MeMsg { return { name: myName, hero: heroIndex, ready: myReady, team: wantTeam }; }
+
+function sendMe() {
+  if (!net || !lobby) return;
+  if (isHost) hostUpsert(net.selfId, myInfo());
+  else net.sendMe(myInfo(), lobby.host);
+}
+
+function becomeHost(l: LobbyMsg) {
+  isHost = true;
+  lobby = { ...l, host: net!.selfId };
+  hostUpsert(net!.selfId, myInfo());
+  // la partita era tra un round e l'altro quando l'host precedente è uscito
+  if (lobby.phase === 'match' && roundOver) setTimeout(() => { if (isHost && lobby?.phase === 'match') hostNextRound(); }, 2500);
+}
+
+function hostBroadcast() {
+  if (isHost && net && lobby) net.sendLobby(lobby);
+  applyLobby();
+}
+
+function hostUpsert(id: string, m: MeMsg) {
+  if (!lobby) return;
+  let p = lobby.players.find((x) => x.id === id);
+  if (!p) { p = { id, name: m.name, hero: m.hero, team: -1, ready: false }; lobby.players.push(p); }
+  p.name = String(m.name).slice(0, 14) || 'Eroe';
+  if (lobby.phase === 'lobby') {
+    p.hero = HEROES[m.hero] ? m.hero : 0;
+    if (m.team !== undefined && m.team !== p.team && teamCount(m.team) < lobby.cfg.size) p.team = m.team;
+    if (p.team === -1) p.team = autoTeam();
+    p.ready = !!m.ready && p.team !== -1;
   }
-  return best;
+  hostBroadcast();
+  hostCheckStart();
+}
+
+function autoTeam(): -1 | 0 | 1 {
+  const c0 = teamCount(0), c1 = teamCount(1), n = lobby!.cfg.size;
+  if (c0 <= c1 && c0 < n) return 0;
+  if (c1 < n) return 1;
+  return c0 < n ? 0 : -1;
+}
+
+function hostCheckStart() {
+  if (!lobby || lobby.phase !== 'lobby') return;
+  const inTeams = lobby.players.filter((p) => p.team >= 0);
+  if (inTeams.length !== lobby.cfg.size * 2 || !inTeams.every((p) => p.ready)) return;
+  lobby.phase = 'match';
+  lobby.score = [0, 0];
+  lobby.round = 0;
+  hostNextRound();
+}
+
+function hostNextRound() {
+  if (!lobby || !net) return;
+  lobby.round++;
+  lobby.seq++;
+  hostBroadcast();
+  const r = { seq: lobby.seq, round: lobby.round };
+  net.sendRound(r);
+  beginRound(r);
+}
+
+/** il round finisce quando una squadra è tutta eliminata, o allo scadere del tempo (vince chi ha più vita) */
+function hostCheckRoundEnd() {
+  if (!isHost || !lobby || lobby.phase !== 'match' || !roundLive || roundOver) return;
+  for (const t of [0, 1] as const) if (teamCount(t) === 0) return hostEndRound(t === 0 ? 1 : 0, 'left');
+  const alive = [0, 0], hp = [0, 0];
+  for (const p of lobby.players) {
+    if (p.team < 0) continue;
+    let a = true, h = HEROES[p.hero]?.hp ?? 0;
+    if (p.id === net!.selfId) { a = !player.dead; h = player.hp; } else {
+      const st = remotes.get(p.id)?.state;
+      if (st && st.m === roundSeq) { a = !st.dead; h = st.hp; }
+    }
+    if (a) { alive[p.team]++; hp[p.team] += Math.max(0, h); }
+  }
+  if (alive[0] === 0 || alive[1] === 0) return hostEndRound(alive[0] === alive[1] ? -1 : alive[0] === 0 ? 1 : 0, 'ko');
+  if (lobby.cfg.timer && (performance.now() - roundStartAt) / 1000 >= roundTime) {
+    hostEndRound(hp[0] === hp[1] ? -1 : hp[0] > hp[1] ? 0 : 1, 'time');
+  }
+}
+
+function hostEndRound(winner: -1 | 0 | 1, reason: RoundEndMsg['reason']) {
+  if (!lobby || !net) return;
+  if (winner !== -1) lobby.score[winner]++;
+  const need = lobby.cfg.bo ? Math.ceil(lobby.cfg.bo / 2) : Infinity;
+  const final = reason === 'stop' || reason === 'left' || lobby.score.some((s) => s >= need);
+  const msg: RoundEndMsg = { seq: roundSeq, round: lobby.round, winner, score: [...lobby.score] as [number, number], final, reason };
+  if (final) {
+    lobby.phase = 'lobby';
+    for (const p of lobby.players) p.ready = false;
+  }
+  net.sendRoundEnd(msg);
+  onRoundEnd(msg);
+  hostBroadcast();
+  if (!final) setTimeout(() => { if (isHost && lobby?.phase === 'match') hostNextRound(); }, 4500);
+}
+
+/** aggiorna tutto ciò che dipende dalla lobby: squadre dei giocatori remoti e pannello */
+function applyLobby() {
+  for (const r of remotes.values()) {
+    r.active = mode === 'online' && lobby?.phase === 'match' && teamOf(r.id) >= 0;
+    r.setAlly(teamOf(r.id) === myTeam());
+    if (!r.active) r.model.root.visible = false;
+  }
+  renderLobby();
+}
+
+function renderLobby() {
+  const l = lobby;
+  const msg = $('lobby-msg');
+  $('lobby-cfg').textContent = l ? cfgText(l.cfg) + (l.phase === 'match' ? ` · in corso: Blu ${l.score[0]} – ${l.score[1]} Rossa` : '') : '';
+  for (const t of [0, 1]) {
+    const ul = $('team-' + t);
+    ul.innerHTML = '';
+    const list = l ? l.players.filter((p) => p.team === t) : [];
+    for (let i = 0; i < (l?.cfg.size ?? 1); i++) {
+      const p = list[i];
+      const li = document.createElement('li');
+      if (!p) { li.className = 'empty'; li.textContent = 'Posto libero'; } else {
+        const h = HEROES[p.hero] ?? HEROES[0];
+        if (p.id === net?.selfId) li.className = 'me';
+        li.innerHTML = `<span>${p.id === l!.host ? '👑 ' : ''}${esc(p.name)}</span><span class="hero" style="color:${hex(h.look.glow)}">${h.name}</span>` +
+          (p.ready ? '<span class="ok">✓ Pronto</span>' : '<span class="wait">…</span>');
+      }
+      ul.appendChild(li);
+    }
+  }
+  const waiting = l ? l.players.filter((p) => p.team < 0) : [];
+  $('team-wait').innerHTML = waiting.map((p) => `<li><span>${esc(p.name)}</span><span>in attesa di un posto</span></li>`).join('');
+  const ready = $<HTMLButtonElement>('btn-ready');
+  ready.textContent = myReady ? 'Pronto ✓' : 'Pronto';
+  ready.classList.toggle('on', myReady);
+  ready.disabled = !l || myTeam() < 0 || l.phase === 'match';
+  $<HTMLButtonElement>('btn-team').disabled = !l || l.phase === 'match';
+  if (!l) { msg.textContent = 'Connessione alla lobby…'; return; }
+  const inTeams = l.players.filter((p) => p.team >= 0).length;
+  const missing = l.cfg.size * 2 - inTeams;
+  if (l.phase === 'match') msg.textContent = 'Partita in corso: entrerai alla prossima.';
+  else if (missing > 0) msg.textContent = `${missing === 1 ? 'Manca 1 giocatore' : `Mancano ${missing} giocatori`}: premi Invita e manda il link agli amici.`;
+  else if (!l.players.filter((p) => p.team >= 0).every((p) => p.ready)) msg.textContent = 'Tutti dentro: si parte quando tutti sono pronti.';
+  else msg.textContent = 'Si parte!';
+}
+
+$('btn-ready').addEventListener('click', () => { myReady = !myReady; sendMe(); renderLobby(); });
+$('btn-team').addEventListener('click', () => { wantTeam = myTeam() === 0 ? 1 : 0; sendMe(); });
+
+/** torna alla lobby dopo una partita */
+function enterLobbyView() {
+  mode = 'lobby';
+  intermission = true;
+  roundLive = false;
+  myReady = false;
+  scene.remove(player.model.root);
+  abilities.clearWalls();
+  hud.setDeath(null);
+  $('round-bar').innerHTML = '';
+  if (document.pointerLockElement) document.exitPointerLock();
+  showPanel('lobby');
+  sendMe();
+  applyLobby();
+}
+$('btn-back-lobby').addEventListener('click', enterLobbyView);
+
+// --- Round ---
+function beginRound(r: RoundMsg) {
+  if (r.seq <= roundSeq || !net) return;
+  const self = me();
+  roundSeq = r.seq;
+  if (r.round === 1) { kills = 0; deaths = 0; }
+  if (!self || self.team < 0) {
+    // spettatore: resta nella lobby (ma se è l'host continua a controllare la fine del round)
+    roundOver = false;
+    roundLive = false;
+    setTimeout(() => { if (roundSeq === r.seq && !roundOver) { roundLive = true; roundStartAt = performance.now(); } }, 3000);
+    applyLobby();
+    return;
+  }
+  leaveGallery();
+  const wasPlaying = mode === 'online';
+  mode = 'online';
+  heroIndex = self.hero;
+  const ult = r.round > 1 ? player.ult : 0; // l'ultimate caricata resta tra un round e l'altro
+  const mates = lobby!.players.filter((p) => p.team === self.team);
+  const spots = arena.spawns.filter((s) => (self.team === 0 ? s.z > 0 : s.z < 0));
+  placePlayer(heroIndex, spots[Math.max(0, mates.indexOf(self)) % spots.length]);
+  player.ult = ult;
+  player.rootT = 3; // fermi durante il conto alla rovescia
+  abilities.clearWalls();
+  roundLive = false;
+  roundOver = false;
+  intermission = true;
+  countdownUntil = performance.now() + 3000;
+  hud.setRoom(`Stanza <b>${net.code}</b>`);
+  applyLobby();
+  sendState();
+  if (!wasPlaying || !input.locked) {
+    $('play').textContent = 'Entra nello scontro';
+    $('btn-stop').classList.add('hidden');
+    showPanel('pause');
+    input.lock();
+  }
+}
+
+function onRoundEnd(e: RoundEndMsg) {
+  if (lobby) lobby.score = e.score;
+  roundOver = true;
+  roundLive = false;
+  intermission = true;
+  countdownUntil = 0;
+  if (mode !== 'online') { renderLobby(); if (e.final && mode === 'lobby') myReady = false; return; }
+  const mine = myTeam();
+  const who = e.winner === -1 ? 'Pareggio' : e.winner === mine ? 'Round vinto!' : 'Round perso';
+  const why = e.reason === 'time' ? 'Tempo scaduto: vince chi ha più vita · ' : e.reason === 'left' ? 'Un giocatore è uscito · ' : '';
+  hud.setDeath(e.reason === 'stop' ? 'Partita terminata' : who, `${why}Blu ${e.score[0]} – ${e.score[1]} Rossa`);
+  if (e.final) setTimeout(() => showResults(e), 2500);
+}
+
+function showResults(e: RoundEndMsg) {
+  const [a, b] = e.score;
+  const win = a === b ? -1 : a > b ? 0 : 1;
+  const mine = myTeam();
+  $('results-title').textContent = win === -1 ? 'PAREGGIO' : win === mine ? 'HAI VINTO!' : 'HAI PERSO';
+  $('results-score').innerHTML = `<span class="blue">Blu ${a}</span> – <span class="red">${b} Rossa</span>`;
+  const rows = scoreRows();
+  $('results-table').innerHTML = '<tr><th>Squadra</th><th>Giocatore</th><th>Eroe</th><th>Uccisioni</th><th>Morti</th></tr>' +
+    rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td class="${r.team === 0 ? 'blue' : 'red'}">${TEAM_NAMES[r.team] ?? ''}</td><td>${esc(r.name)}</td><td>${r.hero}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('');
+  hud.setDeath(null);
+  $('round-bar').innerHTML = '';
+  mode = 'lobby';
+  intermission = true;
+  scene.remove(player.model.root);
+  applyLobby();
+  if (document.pointerLockElement) document.exitPointerLock();
+  showPanel('results');
+}
+
+function scoreRows() {
+  return [
+    { name: myName, hero: player.hero.name, k: kills, d: deaths, me: true, team: myTeam() },
+    ...[...remotes.values()].filter((r) => r.state && teamOf(r.id) >= 0).map((r) => ({ name: r.name, hero: r.hero.name, k: r.state!.k, d: r.state!.d, me: false, team: teamOf(r.id) })),
+  ].sort((a, b) => a.team - b.team || b.k - a.k || a.d - b.d);
+}
+
+/** barra in alto: punteggio, round e tempo */
+function updateRoundBar() {
+  if (mode !== 'online' || !lobby) return;
+  let clock = '';
+  if (lobby.cfg.timer) {
+    const left = roundLive ? Math.max(0, roundTime - (performance.now() - roundStartAt) / 1000) : roundOver ? 0 : roundTime;
+    const s = Math.ceil(left);
+    clock = `<span class="clock ${s <= 10 && roundLive ? 'low' : ''}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span>`;
+  }
+  const html = `<span class="blue">Blu ${lobby.score[0]}</span>${clock}<span class="red">${lobby.score[1]} Rossa</span><small>Round ${lobby.round}${lobby.cfg.bo ? ' · Bo' + lobby.cfg.bo : ''}</small>`;
+  const bar = $('round-bar');
+  if (bar.innerHTML !== html) bar.innerHTML = html;
 }
 
 function nameOf(id: string) {
   if (net && id === net.selfId) return myName;
-  return remotes.get(id)?.name ?? '???';
-}
-
-function updateRoomBadge() {
-  if (!net) return;
-  const n = net.peerCount;
-  const who = n === 0 ? 'giocatore (in attesa di amici…)' : 'giocatori';
-  hud.setRoom(`Stanza <b>${net.code}</b> · ${n + 1} ${who} · Prima a <b>${MATCH_KILLS}</b> uccisioni · Tu: <b>${kills}</b>`);
-}
-setInterval(updateRoomBadge, 1000);
-
-// --- Scontri ---
-function scoreRows() {
-  return [
-    { name: myName, hero: player.hero.name, k: kills, d: deaths, me: true },
-    ...[...remotes.values()].filter((r) => r.state && r.state.m === matchNo).map((r) => ({ name: r.name, hero: r.hero.name, k: r.state!.k, d: r.state!.d, me: false })),
-  ].sort((a, b) => b.k - a.k || a.d - b.d);
-}
-
-function endMatch(winner: string) {
-  if (intermission || mode !== 'online') return;
-  intermission = true;
-  nextMatchAt = performance.now() + 12000;
-  const rows = scoreRows();
-  $('results-title').textContent = winner === myName ? 'HAI VINTO!' : `VINCE ${winner.toUpperCase()}`;
-  $('results-table').innerHTML = '<tr><th>Giocatore</th><th>Eroe</th><th>Uccisioni</th><th>Morti</th></tr>' +
-    rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}</td><td>${r.hero}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('');
-  document.exitPointerLock();
-  showPanel('results');
-}
-
-function startNextMatch() {
-  intermission = false;
-  matchNo++;
-  kills = 0;
-  deaths = 0;
-  hud.setDeath(null);
-  placePlayer();
-  sendState();
-  showPanel('pause');
-  $('play').textContent = 'Inizia lo scontro';
-}
-
-function checkEnd() {
-  if (mode !== 'online' || intermission) return;
-  if (kills >= MATCH_KILLS) {
-    net?.sendEnd({ m: matchNo, winner: myName });
-    endMatch(myName);
-    return;
-  }
-  for (const r of remotes.values()) {
-    if (r.state && r.state.m === matchNo && r.state.k >= MATCH_KILLS) { endMatch(r.name); return; }
-  }
+  return remotes.get(id)?.name ?? lobby?.players.find((p) => p.id === id)?.name ?? '???';
 }
 
 // --- Rete ---
 function setupNet(n: Net) {
   n.onState = (id, s) => {
     let r = remotes.get(id);
-    if (!r) { r = new RemotePlayer(id, scene, s.c); remotes.set(id, r); }
+    if (!r) { r = new RemotePlayer(id, scene, s.c); remotes.set(id, r); applyLobby(); }
     r.receive(s);
-    // siamo appena entrati in una stanza dove si gioca già da qualche scontro
-    if (s.m > matchNo && !intermission) { matchNo = s.m; kills = 0; deaths = 0; }
   };
   n.onShot = (id, s) => {
     const r = remotes.get(id);
+    if (!r?.active) return;
     // l'animazione di roccia e palla di fuoco parte già con il messaggio dell'abilità
     const h = HEROES[s.h] ?? HEROES[0];
-    if (s.k === 'base' ? h.id !== 'earth' : s.k !== 'fireball' && s.k !== 'thunderbolt') r?.model.playAbility(s.k);
+    if (s.k === 'base' ? h.id !== 'earth' : s.k !== 'fireball' && s.k !== 'thunderbolt') r.model.playAbility(s.k);
     const def = s.k === 'base' ? h.shot : SPECIAL_SHOTS[s.k];
-    if (def) shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false, 1);
+    if (def && mode === 'online') shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false, 1);
   };
   n.onAbility = (id, a) => {
+    if (mode !== 'online') return;
     if (!(a.k === 'flystep' && !a.i) && a.k !== 'hurrpos') remotes.get(id)?.model.playAbility(a.k);
     abilities.play(a, false);
   };
   n.onHit = (from, h) => {
-    if (player.dead || intermission) return;
+    if (player.dead || intermission || mode !== 'online') return;
+    if (teamOf(from) === myTeam()) return; // niente fuoco amico
     const killed = player.takeDamage(h.dmg, h.kb, h.slow);
     hud.hurt();
     hud.setHp(player.hp, player.maxHp);
     if (killed) {
       deaths++;
-      respawnAt = performance.now() + 3000;
-      killerName = nameOf(from);
+      const killer = nameOf(from);
       n.sendKill({ victim: n.selfId, killer: from });
-      hud.killFeed(killerName, myName, true);
+      hud.killFeed(killer, myName, true);
+      hud.setDeath(`Eliminato da ${killer}`, 'Aspetta la fine del round');
       sendState();
     }
   };
   n.onKill = (k) => {
     const mine = k.killer === n.selfId;
-    if (mine && !intermission) { kills++; hud.hit(true); }
+    if (mine && roundLive) { kills++; hud.hit(true); }
     hud.killFeed(nameOf(k.killer), nameOf(k.victim), mine);
   };
-  n.onEnd = (e) => { if (e.m === matchNo) endMatch(e.winner); };
-  n.onJoin = () => { updateRoomBadge(); sendState(); };
+  n.onLobby = (l, from) => {
+    if (l.host !== from) return;
+    if (isHost) {
+      // due host nella stessa stanza: resta quello con l'identificativo più basso
+      if (from < n.selfId) { isHost = false; } else { hostBroadcast(); return; }
+    }
+    const first = !lobby;
+    lobby = l;
+    const self = me();
+    if (first || !self || self.name !== myName || self.hero !== heroIndex || (l.phase === 'lobby' && self.ready !== myReady)) sendMe();
+    if (self && l.phase === 'lobby' && wantTeam !== undefined && self.team === wantTeam) wantTeam = undefined;
+    applyLobby();
+  };
+  n.onMe = (m, from) => { if (isHost) hostUpsert(from, m); };
+  n.onRound = (r, from) => { if (lobby && from === lobby.host) beginRound(r); };
+  n.onRoundEnd = (e, from) => { if (lobby && from === lobby.host && e.seq === roundSeq) onRoundEnd(e); };
+  n.onJoin = () => { if (isHost) hostBroadcast(); sendState(); };
   n.onLeave = (id) => {
     remotes.get(id)?.dispose();
     remotes.delete(id);
-    updateRoomBadge();
+    if (!lobby) return;
+    const wasHost = id === lobby.host;
+    lobby.players = lobby.players.filter((p) => p.id !== id);
+    if (isHost) { hostBroadcast(); return; }
+    if (wasHost) {
+      // l'host è uscito: lo diventa chi ha l'identificativo più basso
+      const ids = lobby.players.map((p) => p.id).filter((p) => p === n.selfId || remotes.has(p)).sort();
+      if (ids[0] === n.selfId) becomeHost(lobby);
+    }
+    applyLobby();
   };
 }
+
+// ogni 2 secondi: l'host ripete lo stato della lobby, gli altri le proprie scelte (così nessuno resta indietro)
+setInterval(() => {
+  if (!net) return;
+  if (isHost) { hostBroadcast(); return; }
+  if (lobby) { net.sendMe(myInfo(), lobby.host); return; }
+  // nessun host dopo 8 secondi (stanza vuota o host uscito): la lobby la apriamo noi
+  if (mode === 'lobby' && net.selfId && performance.now() - lobbyWaitStart > 8000) {
+    becomeHost({ host: net.selfId, cfg: { ...cfgSel }, players: [], phase: 'lobby', score: [0, 0], round: 0, seq: 1 });
+  }
+}, 2000);
 
 const r3 = (v: THREE.Vector3): [number, number, number] => [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)];
 
@@ -373,7 +691,7 @@ function sendState() {
   const s: PlayerState = {
     n: myName, c: heroIndex, p: r3(b.pos), v: r3(b.vel), y: +tpc.yaw.toFixed(3), pi: +tpc.pitch.toFixed(3),
     hp: player.hp, a: player.aiming > 0.5 ? 1 : 0, g: b.grounded ? 1 : 0, dead: player.dead ? 1 : 0, k: kills, d: deaths,
-    m: matchNo, fl: player.flags,
+    m: roundSeq, fl: player.flags,
   };
   net.sendState(s);
 }
@@ -389,7 +707,7 @@ function dealt(point: THREE.Vector3, dmg: number) {
 function aoeTargets(): AoeTarget[] {
   const list: AoeTarget[] = [];
   for (const r of remotes.values()) {
-    if (!r.targetable) continue;
+    if (!isEnemy(r)) continue;
     list.push({ pos: r.model.root.position, apply: (dmg, kb, slow) => net?.sendHit(r.id, { dmg, kb, slow }) });
   }
   for (const d of dummies) {
@@ -412,8 +730,10 @@ function cast(m: AbilityMsg) {
 }
 
 const muzzle = new THREE.Vector3();
+/** si può colpire: in gioco, vivo e della squadra avversaria */
+const isEnemy = (r: RemotePlayer) => r.active && r.targetable && teamOf(r.id) !== myTeam();
 function liveTargets() {
-  return [...dummies.map((d) => d.hitbox), ...[...remotes.values()].filter((r) => r.targetable).map((r) => r.hitbox)];
+  return [...dummies.map((d) => d.hitbox), ...[...remotes.values()].filter(isEnemy).map((r) => r.hitbox)];
 }
 
 // anteprima dei personaggi: eroe vicino ai manichini, che mira sempre a quello centrale
@@ -808,7 +1128,7 @@ function leaveGallery() {
   dummies = [];
   scene.remove(player.model.root);
   camera.clearViewOffset();
-  mode = 'menu';
+  mode = net ? 'lobby' : 'menu';
 }
 
 function preview(slot: string) {
@@ -850,8 +1170,8 @@ let galleryHold = 0;
 
 $('btn-gallery').addEventListener('click', openGallery);
 $('open-gallery').addEventListener('click', (e) => { e.preventDefault(); openGallery(); });
-$('gallery-back').addEventListener('click', () => { leaveGallery(); showPanel('menu'); });
-$('gallery-pick').addEventListener('click', () => { setHero(galleryHero); leaveGallery(); showPanel('menu'); });
+$('gallery-back').addEventListener('click', () => { leaveGallery(); showPanel(net ? 'lobby' : 'menu'); });
+$('gallery-pick').addEventListener('click', () => { setHero(galleryHero); leaveGallery(); showPanel(net ? 'lobby' : 'menu'); });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -876,7 +1196,8 @@ function frame(time?: number) {
   const dt = Math.min(timer.getDelta(), 0.05) * SLOW;
   const t = timer.getElapsed();
 
-  if (mode === 'menu') {
+  hostCheckRoundEnd();
+  if (mode === 'menu' || mode === 'lobby') {
     menuCam(t);
   } else if (mode === 'gallery') {
     galleryHold = Math.max(0, galleryHold - dt);
@@ -899,26 +1220,22 @@ function frame(time?: number) {
     updateFlame(dt, input.locked && input.down('Mouse2') && !intermission);
     player.update(dt, input, tpc.yaw, tpc.pitch, arena.colliders);
     updateMeteor(dt);
-    if (player.body.pos.y < -20) player.body.pos.copy(pickSpawn());
+    if (player.body.pos.y < -20) player.body.pos.copy(arena.spawns[0]);
     tpc.update(player.body.pos, arena.solids);
 
-    if (intermission) {
-      const left = Math.max(0, Math.ceil((nextMatchAt - performance.now()) / 1000));
-      $('results-timer').textContent = `Prossimo scontro tra ${left}…`;
-      if (left <= 0) startNextMatch();
-    }
-
-    // morte e respawn
-    if (player.dead && !intermission) {
-      const left = (respawnAt - performance.now()) / 1000;
-      hud.setDeath(`Eliminato da ${killerName}`, `Rientri tra ${Math.max(0, Math.ceil(left))}…`);
-      if (left <= 0) {
-        player.respawn(pickSpawn(), tpc.yaw);
+    // conto alla rovescia del round
+    if (mode === 'online' && countdownUntil > 0) {
+      const left = (countdownUntil - performance.now()) / 1000;
+      if (left > 0) hud.setDeath(`Round ${lobby?.round ?? 1}`, `Si parte tra ${Math.ceil(left)}…`);
+      else {
+        countdownUntil = 0;
+        intermission = false;
+        roundLive = true;
+        roundStartAt = performance.now();
         hud.setDeath(null);
-        hud.setHp(player.hp, player.maxHp);
-        sendState();
       }
     }
+    if (mode === 'online') updateRoundBar();
 
     fireCd -= dt;
     if (input.locked && input.fire && fireCd <= 0 && !player.dead && !intermission) {
@@ -935,7 +1252,6 @@ function frame(time?: number) {
       hud.damageNumber(e.point, camera, e.damage, e.head);
     }, player.hitbox);
     for (const d of dummies) d.update(dt, camera);
-    checkEnd();
 
     sendTimer -= dt;
     if (sendTimer <= 0) { sendTimer = SEND_RATE; sendState(); }
@@ -944,7 +1260,7 @@ function frame(time?: number) {
     hud.showScoreboard(tab, tab ? scoreRows() : []);
   }
 
-  if (mode !== 'menu') {
+  if (mode !== 'menu' && mode !== 'lobby') {
     const h = player.hero;
     hud.setSlots([player.dodgeCd / h.dodge.cd, player.cdR / h.abilities.rmb.cd, player.cdE / h.abilities.e.cd, player.cdF / h.abilities.f.cd, player.ult]);
     hud.setHp(player.hp, player.maxHp);

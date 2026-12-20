@@ -18,13 +18,14 @@ Gioco web 3D di combattimento PVP in terza persona, da giocare tra amici diretta
 | Spazio | Salto |
 | Shift | Schivata (diversa per ogni eroe) |
 | Tab | Classifica |
-| Esc | Pausa (codice stanza e link d'invito) |
+| Esc | Pausa (invito, uscita) |
 
 ## Giocare con gli amici
 
-1. Apri il gioco, scrivi il tuo nome e premi **Crea partita**.
-2. Premi **Esc** e poi **Copia link d'invito**, oppure detta il codice di 4 lettere.
-3. Gli amici aprono il link (o scrivono il codice e premono **Entra**). Massimo 6 giocatori.
+1. Nella home premi **Gioca**, scegli formato (Bo1, Bo3, Bo5 o infinita), limite di 60 secondi a round (sì/no) e modalità (1v1, 2v2, 3v3), poi **Crea lobby**.
+2. Nella lobby premi **Invita (link)** e manda il link agli amici: aprendolo entrano direttamente nella lobby. In alternativa premi **Copia codice** e loro lo scrivono in **Gioca → Entra con codice**.
+3. Ognuno sceglie l'eroe e preme **Pronto**: quando le squadre sono complete e tutti sono pronti, lo scontro parte.
+4. Il nome e la sensibilità del mouse si cambiano in **Impostazioni**.
 
 Il collegamento è diretto tra i browser (WebRTC). Dei server pubblici gratuiti (relay Nostr) servono solo a far trovare i giocatori all'inizio. Su alcune reti molto chiuse (uffici, scuole, alcune reti mobili) la connessione diretta può non riuscire.
 
@@ -33,7 +34,7 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 ## Stato del progetto
 
 1. ✅ **Base giocabile**: arena, telecamera in terza persona con mirino, movimento, salto, schivata, sparo, manichini da allenamento
-2. ✅ **Multiplayer tra amici**: lobby con codice stanza, fino a 6 giocatori, danni, morte e respawn, kill feed e classifica
+2. ✅ **Multiplayer tra amici**: lobby con link d'invito e codice, squadre 1v1/2v2/3v3, partite a round (Bo1/Bo3/Bo5/infinita), kill feed e classifica
 3. ✅ **Cinque eroi elementali**: Oren (Terra), Ignis (Fuoco), Bree (Aria), Koralia (Acqua), Zoom (Fulmine)
 4. ✅ **Stile grafico**: illuminazione cartoon con luce di contorno, contorni scuri, texture "pennellate", cielo caldo, bagliore sugli elementi luminosi, stendardi, rocce, erba, montagne e uccelli
 
@@ -57,7 +58,7 @@ Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe,
 
 ## Scontri
 
-Online vince chi arriva per primo a **15 uccisioni**. L'eroe resta bloccato per tutto lo scontro: alla fine compare la classifica e si sceglie l'eroe per lo scontro successivo, che parte dopo 12 secondi.
+Ogni round si gioca con una sola vita: vince il round la squadra che elimina tutti gli avversari. Con il limite di tempo attivo, allo scadere dei 60 secondi vince la squadra con più vita rimasta. Bo3 = vince chi conquista 2 round, Bo5 = 3 round; la partita infinita continua finché l'host (chi ha creato la lobby) non preme **Termina la partita** nel menu di pausa. Non c'è fuoco amico. L'eroe resta bloccato per tutta la partita e si cambia nella lobby.
 
 I colpi alla testa fanno il 25% di danno in più (numero rosso con il punto esclamativo).
 

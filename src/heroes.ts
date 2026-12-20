@@ -173,8 +173,8 @@ export const SPECIAL_SHOTS: Record<string, ShotDef> = {
 /** danni necessari per caricare l'ultimate (si carica anche col tempo) */
 export const ULT_DAMAGE = 1800;
 export const ULT_PER_SECOND = 0.012;
-/** uccisioni per vincere uno scontro */
-export const MATCH_KILLS = 15;
+/** secondi per round quando il limite di tempo è attivo */
+export const ROUND_TIME = 60;
 
 /** danni al secondo dell'attacco base, per le statistiche */
 export const dps = (h: HeroDef) => Math.round((h.shot.damage * (h.id === 'fire' ? 3 : 1)) / (h.id === 'fire' ? 0.75 : h.fireRate));
