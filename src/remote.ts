@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HeroModel } from './character';
+import { createHero, type HeroAvatar } from './character';
 import { HEROES, type HeroDef } from './heroes';
 import type { PlayerState } from './net';
 
@@ -46,7 +46,7 @@ class NameTag {
 
 /** Un altro giocatore visto da noi. */
 export class RemotePlayer {
-  model: HeroModel;
+  model: HeroAvatar;
   hitbox: THREE.Mesh;
   state: PlayerState | null = null;
   private snaps: Snap[] = [];
@@ -57,7 +57,7 @@ export class RemotePlayer {
   constructor(public id: string, private scene: THREE.Scene, heroIndex: number) {
     this.heroIndex = heroIndex;
     this.hero = HEROES[heroIndex] ?? HEROES[0];
-    this.model = new HeroModel(this.hero.look);
+    this.model = createHero(this.hero.look);
     this.hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.9, 8), new THREE.MeshBasicMaterial({ visible: false }));
     this.hitbox.position.y = 0.95;
     this.hitbox.userData.remoteId = id;
@@ -83,7 +83,7 @@ export class RemotePlayer {
   update(dt: number) {
     const s = this.state;
     if (!s || this.snaps.length === 0) return;
-    this.model.root.visible = !s.dead && !s.iv;
+    this.model.root.visible = !s.iv;
     this.hitbox.visible = false;
 
     const rt = performance.now() - INTERP_DELAY;
@@ -102,7 +102,8 @@ export class RemotePlayer {
 
     this.model.root.position.copy(pos);
     this.model.root.rotation.y = yaw + Math.PI;
-    this.model.animate(dt, Math.hypot(s.v[0], s.v[2]), !!s.g, s.a, pitch);
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    this.model.animate(dt, Math.hypot(s.v[0], s.v[2]), !!s.g, s.a, pitch, s.v[0] * fx + s.v[2] * fz, s.v[0] * -fz + s.v[2] * fx, !!s.dead);
   }
 
   /** l'altro giocatore ha cambiato eroe: ricostruisci il modello */
@@ -110,7 +111,7 @@ export class RemotePlayer {
     this.heroIndex = i;
     this.hero = HEROES[i];
     const old = this.model.root;
-    this.model = new HeroModel(this.hero.look);
+    this.model = createHero(this.hero.look);
     this.model.root.add(this.hitbox);
     this.scene.remove(old);
     this.scene.add(this.model.root);

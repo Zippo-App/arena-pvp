@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { part } from './toon';
+import { AnimatedHero, modelsReady } from './models';
 
 export type HeroKind = 'earth' | 'fire' | 'air' | 'water' | 'lightning' | 'shadow';
 
@@ -235,8 +236,12 @@ export class HeroModel {
     });
   }
 
+  /** il modello semplice non ha animazioni brevi */
+  playOnce(_kind: 'shoot' | 'cast' | 'hit' | 'cheer') {}
+
   /** speed: velocità orizzontale, grounded: a terra, aiming: tiene il braccio puntato in avanti */
-  animate(dt: number, speed: number, grounded: boolean, aiming: number, pitch: number) {
+  animate(dt: number, speed: number, grounded: boolean, aiming: number, pitch: number, _fwd = 0, _side = 0, dead = false) {
+    this.root.visible = !dead;
     this.t += dt * (4 + speed * 1.2);
     const k = Math.min(speed / 7, 1);
     const swing = grounded ? Math.sin(this.t) * 0.7 * k : 0.4;
@@ -257,4 +262,12 @@ export class HeroModel {
       f.position.y = f.userData.base + Math.sin(now * 10 + i) * 0.02;
     });
   }
+}
+
+/** cosa serve al gioco da un modello di eroe (semplice o animato) */
+export type HeroAvatar = HeroModel | AnimatedHero;
+
+/** crea il modello animato se i file 3D sono stati caricati, altrimenti quello fatto di forme semplici */
+export function createHero(look: HeroLook): HeroAvatar {
+  return modelsReady() ? new AnimatedHero(look) : new HeroModel(look);
 }

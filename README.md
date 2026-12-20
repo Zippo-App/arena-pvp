@@ -38,7 +38,6 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 4. ✅ **Stile grafico**: illuminazione cartoon con luce di contorno, contorni scuri, texture "pennellate", cielo caldo, bagliore sugli elementi luminosi, stendardi, rocce, erba, montagne e uccelli
 
 ### Idee per dopo
-- Sostituire i modelli fatti di forme semplici con modelli 3D veri (da un artista o da strumenti AI image-to-3D), con animazioni
 - Suoni ed effetti sonori
 - Squadre 3 contro 3 e altre mappe
 
@@ -60,6 +59,10 @@ Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe,
 Online vince chi arriva per primo a **15 uccisioni**. L'eroe resta bloccato per tutto lo scontro: alla fine compare la classifica e si sceglie l'eroe per lo scontro successivo, che parte dopo 12 secondi.
 
 I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cambiando i numeri.
+
+## Crediti
+
+Personaggi 3D e animazioni: **KayKit Adventurers Character Pack** di Kay Lousberg ([kaylousberg.com](https://www.kaylousberg.com)), licenza CC0. I modelli sono stati alleggeriti (solo le animazioni usate) e ricolorati per ogni elemento; si trovano in `public/models`.
 
 ## Tecnologie
 
@@ -86,7 +89,8 @@ Poi apri l'indirizzo che compare nel terminale.
 | `src/arena.ts` | Costruzione della mappa e palette dei colori |
 | `src/player.ts` | Movimento del giocatore, salto e schivata |
 | `src/camera.ts` | Telecamera sopra la spalla e mira |
-| `src/character.ts` | Modelli 3D dei due eroi |
+| `src/models.ts` | Caricamento dei personaggi 3D e animazioni (gambe e busto separati) |
+| `src/character.ts` | Modelli di riserva fatti di forme semplici |
 | `src/heroes.ts` | Statistiche degli eroi (vita, velocità, danni, ricariche) |
 | `src/abilities.ts` | Abilità e ultimate |
 | `src/combat.ts` | Proiettili e manichini |

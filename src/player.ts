@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { HeroModel } from './character';
+import { createHero, type HeroAvatar } from './character';
 import { Body, collide, GRAVITY } from './physics';
 import { Input } from './input';
 import { HEROES, type HeroDef, ULT_PER_SECOND } from './heroes';
 
 export class Player {
   body: Body = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: 0.45, height: 1.85, grounded: false };
-  model: HeroModel;
+  model: HeroAvatar;
   hero: HeroDef;
   hp: number;
   dodgeCd = 0;
@@ -39,7 +39,7 @@ export class Player {
   constructor(heroIndex: number) {
     this.hero = HEROES[heroIndex];
     this.hp = this.hero.hp;
-    this.model = new HeroModel(this.hero.look);
+    this.model = createHero(this.hero.look);
     this.hitbox.position.y = 0.95;
     this.model.root.add(this.hitbox);
   }
@@ -58,7 +58,8 @@ export class Player {
       this.body.vel.z += kb[2];
       this.body.grounded = false;
     }
-    if (this.hp === 0) { this.dead = true; this.model.root.visible = false; }
+    if (this.hp === 0) this.dead = true;
+    else if (n > 0) this.model.playOnce('hit');
     return this.dead;
   }
 
@@ -110,7 +111,10 @@ export class Player {
     }
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.floatT = Math.max(0, this.floatT - dt);
-    if (this.dead) return;
+    if (this.dead) {
+      this.model.animate(dt, 0, true, 0, pitch, 0, 0, true);
+      return;
+    }
     this.ult = Math.min(1, this.ult + ULT_PER_SECOND * dt);
 
     const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -154,6 +158,6 @@ export class Player {
     this.model.root.rotation.y = yaw + Math.PI; // il modello è costruito guardando verso +Z
     this.aiming = input.fire ? 1 : Math.max(0, this.aiming - dt * 2.5);
     const hs = Math.hypot(b.vel.x, b.vel.z);
-    this.model.animate(dt, hs, b.grounded, Math.min(this.aiming * 2, 1), pitch);
+    this.model.animate(dt, hs, b.grounded, Math.min(this.aiming * 2, 1), pitch, b.vel.dot(fwd), b.vel.dot(right));
   }
 }

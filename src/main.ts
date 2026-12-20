@@ -16,6 +16,7 @@ import { RemotePlayer } from './remote';
 import { HEROES, SPECIAL_SHOTS, ULT_DAMAGE, MATCH_KILLS, dps, type ShotDef, type Slot } from './heroes';
 import { Abilities, ABILITY, type AbilityMsg, type AoeTarget } from './abilities';
 import { pointBlocked } from './physics';
+import { loadModels } from './models';
 
 // --- Renderer e scena ---
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -144,6 +145,18 @@ function setupHeroHud() {
   ]);
   hud.setHp(player.hp, player.maxHp);
 }
+
+// --- Caricamento dei modelli 3D ---
+const menuButtons = ['btn-create', 'btn-solo', 'btn-join', 'btn-gallery'].map((id) => $<HTMLButtonElement>(id));
+for (const b of menuButtons) b.disabled = true;
+const oldMsg = menuMsg.textContent;
+menuMsg.textContent = 'Caricamento degli eroi… 0%';
+loadModels((k) => (menuMsg.textContent = `Caricamento degli eroi… ${Math.round(k * 100)}%`))
+  .catch((e) => console.error('Modelli 3D non caricati, uso quelli semplici', e))
+  .finally(() => {
+    for (const b of menuButtons) b.disabled = false;
+    menuMsg.textContent = oldMsg;
+  });
 
 function readName() {
   myName = nameInput.value.trim().slice(0, 14) || 'Eroe';
@@ -297,11 +310,15 @@ function setupNet(n: Net) {
     // siamo appena entrati in una stanza dove si gioca già da qualche scontro
     if (s.m > matchNo && !intermission) { matchNo = s.m; kills = 0; deaths = 0; }
   };
-  n.onShot = (_id, s) => {
+  n.onShot = (id, s) => {
+    if (s.k !== 'base') remotes.get(id)?.model.playOnce('cast');
     const def = s.k === 'base' ? (HEROES[s.h] ?? HEROES[0]).shot : SPECIAL_SHOTS[s.k];
     if (def) shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false);
   };
-  n.onAbility = (_id, a) => abilities.play(a, false);
+  n.onAbility = (id, a) => {
+    remotes.get(id)?.model.playOnce('cast');
+    abilities.play(a, false);
+  };
   n.onHit = (from, h) => {
     if (player.dead || intermission) return;
     const killed = player.takeDamage(h.dmg, h.kb, h.slow);
@@ -372,6 +389,7 @@ shots.onExplode = (p, def, owned) => {
 };
 
 function cast(m: AbilityMsg) {
+  player.model.playOnce('cast');
   abilities.play(m, true);
   net?.sendAbility(m);
 }
@@ -479,12 +497,12 @@ function activate(slot: Slot) {
       b.vel.y = 13; b.vel.addScaledVector(fwd, 4); player.floatT = 1.6;
       cast({ k: 'wings', p: pos });
       break;
-    case 'fire:e': shoot(SPECIAL_SHOTS.fireball, 'fireball'); break;
+    case 'fire:e': player.model.playOnce('cast'); shoot(SPECIAL_SHOTS.fireball, 'fireball'); break;
     case 'fire:f': cast({ k: 'flame', p: pos, y: yaw }); break;
     case 'fire:q': b.vel.y = 9; player.floatT = 2.2; cast({ k: 'nova', p: pos }); break;
     // Aria
     case 'air:rmb': cast({ k: 'gust', p: pos, y: yaw }); break;
-    case 'air:e': for (let i = -2; i <= 2; i++) shoot(SPECIAL_SHOTS.blade, 'blade', i * 0.09); break;
+    case 'air:e': player.model.playOnce('cast'); for (let i = -2; i <= 2; i++) shoot(SPECIAL_SHOTS.blade, 'blade', i * 0.09); break;
     case 'air:f': {
       const to = travel(ABILITY.blink.dist);
       cast({ k: 'blink', p: pos, t: r3(to) });
