@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildArena, PALETTE } from './arena';
 import { makeSky, Birds } from './sky';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -32,6 +33,14 @@ scene.background = new THREE.Color(PALETTE.sky);
 scene.fog = new THREE.Fog(PALETTE.sky, 45, 110);
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 300);
+
+// riflessi morbidi per i materiali realistici degli eroi (stoffa, cuoio, metallo)
+{
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.45;
+  pm.dispose();
+}
 
 // Luce calda da "studio", come nella reference
 scene.add(new THREE.HemisphereLight(0xfff1dc, 0x6b5a50, 1.4));

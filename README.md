@@ -48,12 +48,12 @@ Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe,
 | | Oren · Terra | Ignis · Fuoco | Bree · Aria | Koralia · Acqua | Zoom · Fulmine | Lilyx · Ombra |
 |---|---|---|---|---|---|---|
 | Ruolo | Difensore (uomo), 260 vita | Attaccante (uomo), 180 vita | Mobilità (donna), 170 vita | Controllo (donna), 220 vita | Area (uomo), 175 vita | Assassino (donna), 165 vita |
-| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip | Lighting Strike | Void Slash |
+| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip | Lightning Strike | Void Slash |
 | Clic destro | Stomping Ground | Flamethrower (tieni premuto) | Fly Step | Ice Spikes | Electric Chain | Hex (acceca) |
 | E | Wall (ripremi per calciarlo) | Fire Ball | Air Slash | Bubble Shot | Thunderbolt | Back Stab |
 | F | Metal Skin | Flame Pillar | Wind Stream (tira verso di sé) | Healing Water | Conduit | Shadow Recall |
 | Shift | Dig Dash | Rocket Dash | Breath Dash | Skate Dash | Volt Dash | Soul Dash |
-| Q | Rock Tomp | Meteor | Hurricane | Tsunami | Tempest | Eternal Night |
+| Q | Rock Stomp | Meteor | Hurricane | Tsunami | Tempest | Eternal Night |
 
 ## Scontri
 
@@ -63,7 +63,7 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
-Personaggi: corpi maschili e femminili della raccolta **Universal Base Characters** e animazioni della **Universal Animation Library**, entrambe di [Quaternius](https://quaternius.com), licenza CC0. I file sono stati alleggeriti e si trovano in `public/models/` (`Male.glb`, `Female.glb`, `Anims.glb`). Ogni eroe ha la tuta del proprio elemento con venature luminose, capelli e decorazioni, definiti in `src/models.ts`.
+Personaggi, tutti di [Quaternius](https://quaternius.com) con licenza CC0: abiti con cappuccio della raccolta **Modular Character Outfits - Fantasy** (Ranger), volti dei **Universal Base Characters** e animazioni della **Universal Animation Library** 1 e 2. I file sono stati alleggeriti e si trovano in `public/models/` (`MaleOutfit.glb`, `FemaleOutfit.glb`, `Male.glb`, `Female.glb`, `Anims.glb`, `Anims2.glb`). Ogni eroe ha i colori di stoffa, cuoio e metallo del proprio elemento e un accessorio solido (roccia, ossidiana, seta, ghiaccio, rame, maschera d'ombra), definiti in `src/models.ts`. Sul modello di base non ci sono effetti particellari.
 
 ## Tecnologie
 

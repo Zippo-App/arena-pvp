@@ -70,7 +70,7 @@ export const HEROES: HeroDef[] = [
       rmb: { name: 'Stomping Ground', icon: '💥', cd: 7, desc: 'Unisce le mani e le sbatte al suolo: danni e nemici respinti tutto attorno.' },
       e: { name: 'Wall', icon: '🧱', cd: 10, desc: 'Si accovaccia e solleva un muro di roccia. Premi di nuovo E per calciare il muro dove miri.' },
       f: { name: 'Metal Skin', icon: '🛡️', cd: 12, desc: 'Un\'armatura di metallo lo ricopre per 4 secondi: subisce metà dei danni.' },
-      q: { name: 'Rock Tomp', icon: '🪨', cd: 0, desc: 'Un enorme macigno cade dove miri dopo un avviso a terra.' },
+      q: { name: 'Rock Stomp', icon: '🪨', cd: 0, desc: 'Un enorme macigno cade dove miri dopo un avviso a terra.' },
     },
     desc: 'Lento e resistentissimo. Protegge la squadra e schiaccia chi si avvicina.',
     difficulty: 1,
@@ -151,7 +151,7 @@ export const HEROES: HeroDef[] = [
     look: { kind: 'lightning', sex: 'm', skin: 0xd8b090, body: 0x3a3f6a, accent: 0xe8c84a, glow: 0xfff06a, hair: 0xf8f0c0 },
     fireRate: 0.5,
     shot: { el: 'lightning', shape: 'bolt', color: 0xfff06a, size: 0.1, speed: 170, damage: 28 },
-    baseName: 'Lighting Strike',
+    baseName: 'Lightning Strike',
     baseDesc: 'Un colpo quasi istantaneo dove miri, alternando mano destra e sinistra.',
     dodge: { kind: 'volt', name: 'Volt Dash', icon: '⚡', desc: 'Si sposta in un lampo alla fine dello scatto, con scariche alla partenza e all\'arrivo.', speed: 0, time: 0, cd: 3 },
     abilities: {

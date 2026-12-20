@@ -3,61 +3,65 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeroKind, HeroLook } from './character';
-import { toon, brushTexture, gradient } from './toon';
 import type { Effects } from './fx';
 
 /**
- * Eroi elementali: corpi umani (uomo o donna) della raccolta "Universal Base Characters"
- * e animazioni della "Universal Animation Library", entrambe di Quaternius (licenza CC0).
- * Il volto resta umano; il resto del corpo è una tuta fatta del proprio elemento con
- * venature luminose, più decorazioni agganciate alle ossa (rocce, fiamme, vento, gocce, saette, fumo).
+ * Eroi realistici costruiti con modelli gratuiti (licenza CC0) di Quaternius:
+ * - abiti con cappuccio "Ranger" della raccolta Modular Character Outfits - Fantasy;
+ * - testa e volto dei Universal Base Characters;
+ * - animazioni della Universal Animation Library 1 e 2 (stesso scheletro).
+ * Ogni elemento ha i suoi colori di stoffa, cuoio e metallo e un accessorio solido
+ * fatto del proprio elemento. Nessun effetto particellare sul modello di base.
  */
 
 interface ElementStyle {
-  suit: number;
-  glow: number;
-  /** intensità delle venature luminose */
-  vein: number;
-  opacity: number;
-  /** altezza in metri per uomo e donna */
-  height: [number, number];
-  /** allargamento di spalle e fianchi */
+  /** stoffa chiara e scura (sostituiscono i due verdi dell'abito originale) */
+  cloth: number;
+  cloth2: number;
+  leather: number;
+  metal: number;
+  metalness: number;
+  /** altezza in metri e allargamento di spalle e fianchi */
+  height: number;
   width: number;
+  /** parti dell'abito da togliere */
+  hide: RegExp | null;
 }
 
 const STYLES: Record<HeroKind, ElementStyle> = {
-  earth: { suit: 0x8a7860, glow: 0x7be05a, vein: 0.9, opacity: 1, height: [1.98, 1.85], width: 1.12 },
-  fire: { suit: 0x4a2018, glow: 0xff6a1a, vein: 2.2, opacity: 1, height: [1.86, 1.76], width: 1 },
-  air: { suit: 0xe2eef4, glow: 0x6ad8ff, vein: 1.0, opacity: 1, height: [1.84, 1.74], width: 0.96 },
-  water: { suit: 0x2f86c8, glow: 0x9fe2ff, vein: 1.0, opacity: 1, height: [1.86, 1.75], width: 1 },
-  lightning: { suit: 0x2a2f5c, glow: 0xffe03a, vein: 2.0, opacity: 1, height: [1.85, 1.75], width: 0.98 },
-  shadow: { suit: 0x1d1528, glow: 0x9a4aff, vein: 1.6, opacity: 1, height: [1.84, 1.74], width: 0.96 },
+  earth: { cloth: 0x8a7650, cloth2: 0x4a3c28, leather: 0x5a4030, metal: 0x8c867a, metalness: 0.15, height: 1.95, width: 1.08, hide: null },
+  fire: { cloth: 0x9a2416, cloth2: 0x40100c, leather: 0x2a1e1a, metal: 0x7a5530, metalness: 0.85, height: 1.85, width: 1, hide: /Acc_Pauldron/ },
+  air: { cloth: 0xc4d2da, cloth2: 0x7aaccc, leather: 0xc8ac88, metal: 0xd8dde2, metalness: 0.9, height: 1.71, width: 0.96, hide: /Acc_Pauldron|Arms_Bracer/ },
+  water: { cloth: 0x1f6696, cloth2: 0x0e2f4a, leather: 0x26323c, metal: 0xc4dce6, metalness: 0.9, height: 1.75, width: 1, hide: /Arms_Bracer/ },
+  lightning: { cloth: 0xd8b024, cloth2: 0x24284e, leather: 0x1c1c22, metal: 0xb87333, metalness: 0.95, height: 1.83, width: 0.98, hide: null },
+  shadow: { cloth: 0x4a2a66, cloth2: 0x15101c, leather: 0x141216, metal: 0x4a4a56, metalness: 0.8, height: 1.72, width: 0.95, hide: /Acc_Pauldron/ },
 };
 
 /** ossa del busto: queste seguono le animazioni "da sopra la vita" */
 const UPPER = /^(spine_0[23]|neck_01|Head|clavicle_|upperarm_|lowerarm_|hand_|index_|middle_|pinky_|ring_|thumb_)/;
 
 let bodies: Record<'m' | 'f', GLTF> | null = null;
+let outfits: Record<'m' | 'f', GLTF> | null = null;
 const legsClips = new Map<string, THREE.AnimationClip>();
 const upperClips = new Map<string, THREE.AnimationClip>();
 let fxRef: Effects | null = null;
 
 export const modelsReady = () => bodies !== null;
-/** effetti particellari usati dagli eroi (scie, aure) */
+/** effetti particellari usati durante le abilità (scatti, aure) */
 export const setAvatarFx = (fx: Effects) => (fxRef = fx);
 
-/** carica corpi e animazioni; onProgress riceve un numero da 0 a 1 */
+/** carica corpi, abiti e animazioni; onProgress riceve un numero da 0 a 1 */
 export async function loadModels(onProgress: (k: number) => void) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const files = ['Anims.glb', 'Male.glb', 'Female.glb'];
+  const files = ['Anims.glb', 'Anims2.glb', 'Male.glb', 'Female.glb', 'MaleOutfit.glb', 'FemaleOutfit.glb'];
   const loaded = files.map(() => 0);
-  const weights = [0.8, 0.1, 0.1];
+  const weights = [0.3, 0.38, 0.06, 0.06, 0.1, 0.1];
   const report = () => onProgress(loaded.reduce((a, k, i) => a + k * weights[i], 0));
-  const [anims, male, female] = await Promise.all(files.map((f, i) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f, (e) => {
+  const [anims, anims2, male, female, maleO, femaleO] = await Promise.all(files.map((f, i) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f, (e) => {
     if (e.total) { loaded[i] = e.loaded / e.total; report(); }
   })));
   const bone = (t: THREE.KeyframeTrack) => t.name.slice(0, t.name.lastIndexOf('.'));
-  for (const c of anims.animations) {
+  for (const c of [...anims.animations, ...anims2.animations]) {
     // niente spostamenti della radice: il movimento lo decide il gioco
     const tracks = c.tracks.filter((t) => !(bone(t) === 'root' && t.name.endsWith('.position')));
     legsClips.set(c.name, new THREE.AnimationClip(c.name + '_legs', c.duration, tracks.filter((t) => !UPPER.test(bone(t)))));
@@ -65,10 +69,11 @@ export async function loadModels(onProgress: (k: number) => void) {
   }
   for (const g of [male, female]) markSkin(g.scene);
   bodies = { m: male, f: female };
+  outfits = { m: maleO, f: femaleO };
   onProgress(1);
 }
 
-/** segna quali vertici appartengono a testa e collo (restano "pelle"), il resto diventa tuta */
+/** segna quali vertici appartengono a testa e collo: del corpo base si tiene solo il volto */
 function markSkin(scene: THREE.Object3D) {
   scene.traverse((o) => {
     const m = o as THREE.SkinnedMesh;
@@ -82,60 +87,79 @@ function markSkin(scene: THREE.Object3D) {
       for (let k = 0; k < 4; k++) {
         const idx = si.getComponent(v, k), wt = sw.getComponent(v, k);
         if (idx === head) w += wt;
-        else if (idx === neck) w += wt * 0.75;
+        else if (idx === neck) w += wt;
       }
-      out[v] = THREE.MathUtils.clamp((w - 0.25) * 2.2, 0, 1);
+      out[v] = w;
     }
     m.geometry.setAttribute('aSkin', new THREE.BufferAttribute(out, 1));
   });
 }
 
-const outlineMat = (() => {
-  const m = new THREE.MeshBasicMaterial({ color: 0x1b1418, side: THREE.BackSide });
+/** volto: il materiale originale, ma del corpo base resta solo testa e collo (il resto è sotto l'abito) */
+function headMaterial(old: THREE.MeshStandardMaterial) {
+  const m = old.clone();
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.011;');
-  };
-  return m;
-})();
-/** contorno viola: bersaglio del "Back Stab" */
-const highlightMat = (() => {
-  const m = new THREE.MeshBasicMaterial({ color: 0xc89aff, side: THREE.BackSide });
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.03;');
-  };
-  m.customProgramCacheKey = () => 'hl';
-  return m;
-})();
-
-/** materiale del corpo: volto con la sua tessitura, resto del corpo come tuta elementale con venature */
-function suitMaterial(map: THREE.Texture | null, st: ElementStyle, look: HeroLook, glowK: { value: number }) {
-  const m = new THREE.MeshToonMaterial({ color: 0xffffff, map, gradientMap: gradient });
-  const skinTint = new THREE.Color(look.skin).multiply(new THREE.Color(1 / 0.85, 1 / 0.64, 1 / 0.5));
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSuit = { value: new THREE.Color(st.suit) };
-    sh.uniforms.uGlow = { value: new THREE.Color(st.glow) };
-    sh.uniforms.uVein = { value: st.vein };
-    sh.uniforms.uSkinTint = { value: skinTint };
-    sh.uniforms.uGlowK = glowK;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSkin;\nvarying float vSkin;\nvarying vec3 vBind;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aSkin;\nvBind = position;');
+      .replace('#include <common>', '#include <common>\nattribute float aSkin;\nvarying float vSkin;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aSkin;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSuit;\nuniform vec3 uGlow;\nuniform float uVein;\nuniform float uGlowK;\nuniform vec3 uSkinTint;\nvarying float vSkin;\nvarying vec3 vBind;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-        vec3 suit = uSuit * clamp(0.55 + lum * 1.1, 0.7, 1.25);
-        diffuseColor.rgb = mix(suit, diffuseColor.rgb * uSkinTint, vSkin);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float wave = sin(vBind.y * 21.0 + sin(vBind.x * 27.0) * 1.3 + sin(vBind.z * 23.0) * 1.3);
-        float vein = 1.0 - smoothstep(0.0, 0.16, abs(wave));
-        totalEmissiveRadiance += uGlow * vein * (1.0 - vSkin) * uVein * (0.5 + uGlowK);`)
-      .replace('#include <dithering_fragment>', `float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        gl_FragColor.rgb += mix(uGlow * 0.6, vec3(1.0, 0.92, 0.8) * 0.3, vSkin) * rim;
-        #include <dithering_fragment>`);
+      .replace('#include <common>', '#include <common>\nvarying float vSkin;')
+      .replace('void main() {', 'void main() {\n  if (vSkin < 0.5) discard;');
   };
-  m.customProgramCacheKey = () => 'suit';
+  m.customProgramCacheKey = () => 'head';
   return m;
+}
+
+/**
+ * abito: i due verdi diventano le stoffe dell'elemento, il marrone il cuoio, il grigio il metallo.
+ * La luminosità della texture originale resta, così pieghe e cuciture si vedono ancora.
+ */
+function outfitMaterial(old: THREE.MeshStandardMaterial, st: ElementStyle) {
+  const m = old.clone();
+  const col = (c: number) => new THREE.Color(c);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uCloth = { value: col(st.cloth) };
+    sh.uniforms.uCloth2 = { value: col(st.cloth2) };
+    sh.uniforms.uLeather = { value: col(st.leather) };
+    sh.uniforms.uMetal = { value: col(st.metal) };
+    sh.uniforms.uMetalness = { value: st.metalness };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uCloth, uCloth2, uLeather, uMetal;\nuniform float uMetalness;\nfloat gMetal = 0.0;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 c = diffuseColor.rgb;
+          float lum = dot(c, vec3(0.3, 0.59, 0.11));
+          float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+          float green = smoothstep(1.05, 1.25, c.g / max(max(c.r, c.b), 0.002));
+          float brown = smoothstep(1.3, 1.8, c.r / max(c.b, 0.002)) * step(c.g, c.r * 1.05) * (1.0 - green);
+          float grey = (1.0 - smoothstep(1.1, 1.35, max(c.r, max(c.g, c.b)) / max(min(c.r, min(c.g, c.b)), 0.002))) * smoothstep(0.03, 0.08, lum) * (1.0 - green) * (1.0 - brown);
+          float light = smoothstep(0.08, 0.2, lum);
+          vec3 cloth = mix(uCloth2 * clamp(lum / 0.035, 0.3, 1.8), uCloth * clamp(lum / 0.25, 0.3, 1.5), light);
+          c = mix(c, cloth, green);
+          c = mix(c, uLeather * clamp(lum / 0.06, 0.3, 1.8), brown);
+          c = mix(c, uMetal * clamp(lum / 0.35, 0.4, 1.5), grey);
+          gMetal = grey;
+          diffuseColor.rgb = min(c, vec3(0.92));
+        }`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, uMetalness, gMetal);');
+  };
+  m.customProgramCacheKey = () => 'outfit';
+  return m;
+}
+
+/** roccia, ossidiana, ghiaccio: superficie irregolare fatta da un poliedro deformato */
+function rockGeometry(r: number, seed: number, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(r, detail);
+  const p = g.getAttribute('position');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = Math.sin(v.x * 37 + seed) * Math.sin(v.y * 41 + seed * 2) * Math.sin(v.z * 29 + seed * 3);
+    v.multiplyScalar(1 + n * 0.18);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
@@ -143,11 +167,12 @@ type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
 /** movimento extra fatto a mano, sopra l'animazione */
 type Overlay = 'kick' | 'flip' | 'clap' | 'reach' | 'raise' | 'charge';
 
-type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: boolean };
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: string };
 
 /**
  * Animazione di ogni abilità (la chiave è quella dei messaggi di rete).
  * full = tutto il corpo; altrimenti solo busto e braccia. overlay = ritocco fatto a mano.
+ * mirror = clip usata per il colpo con l'altra mano.
  */
 const ABILITY_ANIM: Record<string, AnimSpec> = {
   // Oren (terra)
@@ -161,33 +186,33 @@ const ABILITY_ANIM: Record<string, AnimSpec> = {
   wisp: { clip: 'Spell_Simple_Shoot', len: 0.35, scale: 1.6 },
   flame: { clip: 'Idle_Loop', len: 0.25, scale: 1, overlay: 'reach', olen: 0.25 },
   fbcharge: { clip: 'Spell_Simple_Idle_Loop', len: 0.4, scale: 1, overlay: 'charge', olen: 0.4 },
-  fireball: { clip: 'Punch_Cross', len: 0.45, scale: 1.5 },
+  fireball: { clip: 'OverhandThrow', len: 0.6, scale: 2.1 },
   pillar: { clip: 'Spell_Simple_Shoot', len: 0.5, scale: 1.1, overlay: 'raise', olen: 0.5 },
   meteorup: { clip: 'Jump_Start', len: 0.6, scale: 0.8, full: true, overlay: 'raise', olen: 0.6 },
   // Bree (aria)
-  'base-air': { clip: 'Punch_Cross', len: 0.3, scale: 1.8, mirror: true },
-  flystep: { clip: 'Jump_Loop', len: 0.55, scale: 1, full: true, overlay: 'flip', olen: 0.55 },
+  'base-air': { clip: 'Punch_Cross', len: 0.3, scale: 1.8, mirror: 'Punch_Jab' },
+  flystep: { clip: 'NinjaJump_Start', len: 0.55, scale: 1.6, full: true, overlay: 'flip', olen: 0.55 },
   airslash: { clip: 'Idle_Loop', len: 0.45, scale: 1, overlay: 'clap', olen: 0.45 },
   stream: { clip: 'Idle_Loop', len: 0.7, scale: 1, overlay: 'reach', olen: 0.7 },
   hurricane: { clip: 'Spell_Simple_Enter', len: 0.9, scale: 1.3, overlay: 'raise', olen: 0.9 },
   // Koralia (acqua)
-  'base-water': { clip: 'Punch_Cross', len: 0.35, scale: 1.4, mirror: true },
+  'base-water': { clip: 'Sword_Regular_A', len: 0.4, scale: 1.3, mirror: 'Sword_Regular_B' },
   icespikes: { clip: 'PickUp_Table', len: 0.6, scale: 1.7, full: true },
   bubble: { clip: 'Spell_Simple_Shoot', len: 0.2, scale: 2.2 },
   healwater: { clip: 'Idle_Torch_Loop', len: 0.8, scale: 1, overlay: 'raise', olen: 0.8 },
   tsunami: { clip: 'Idle_Loop', len: 0.9, scale: 1, overlay: 'reach', olen: 0.9 },
   // Zoom (fulmine)
-  'base-lightning': { clip: 'Punch_Cross', len: 0.3, scale: 1.8, mirror: true },
+  'base-lightning': { clip: 'Punch_Jab', len: 0.28, scale: 2, mirror: 'Melee_Hook' },
   chain: { clip: 'Spell_Simple_Shoot', len: 0.45, scale: 1.4 },
   tbcharge: { clip: 'Spell_Simple_Idle_Loop', len: 0.35, scale: 1, overlay: 'charge', olen: 0.35 },
-  thunderbolt: { clip: 'Punch_Cross', len: 0.45, scale: 1.6 },
+  thunderbolt: { clip: 'OverhandThrow', len: 0.55, scale: 2.3 },
   conduit: { clip: 'Spell_Simple_Enter', len: 0.7, scale: 1.2 },
   volt: { clip: 'Punch_Jab', len: 0.25, scale: 2 },
   tempest: { clip: 'Spell_Simple_Shoot', len: 1.0, scale: 0.8, overlay: 'raise', olen: 1.0 },
   // Lilyx (ombra)
-  'base-shadow': { clip: 'Sword_Attack', len: 0.3, scale: 2.4, mirror: true },
+  'base-shadow': { clip: 'Sword_Regular_A', len: 0.3, scale: 1.6, mirror: 'Sword_Regular_B' },
   hex: { clip: 'Spell_Simple_Shoot', len: 0.45, scale: 1.3 },
-  backstab: { clip: 'Sword_Attack', len: 0.55, scale: 1.9, full: true },
+  backstab: { clip: 'Sword_Dash', len: 0.55, scale: 2.4, full: true },
   recall: { clip: 'Crouch_Idle_Loop', len: 0.45, scale: 1, full: true },
   night: { clip: 'Spell_Simple_Enter', len: 1.0, scale: 0.8, overlay: 'raise', olen: 1.0 },
 };
@@ -211,15 +236,11 @@ export class AnimatedHero {
   private fullOnceT = 0;
   private wasDead = false;
   private materials: THREE.Material[] = [];
-  private outlines: THREE.Mesh[] = [];
-  private spine: THREE.Object3D | null;
+  private spineBones: THREE.Object3D[] = [];
   private turn = 0;
   private t = Math.random() * 10;
-  private flicker: THREE.Object3D[] = [];
-  private spinners: { o: THREE.Object3D; speed: number; axis: 'x' | 'y' | 'z' }[] = [];
-  private bolts: THREE.Line[] = [];
+  private sways: { o: THREE.Object3D; base: THREE.Euler; amt: number }[] = [];
   private boneMap = new Map<string, THREE.Object3D>();
-  private glowK = { value: 0 };
   private overlay: { kind: Overlay; t: number; len: number } | null = null;
   /** mano dell'ultimo colpo alternato */
   private leftNext = false;
@@ -236,69 +257,68 @@ export class AnimatedHero {
     const kind = look.kind;
     const st = STYLES[kind];
     this.sex = look.sex;
-    const src = bodies![look.sex];
-    this.model = SkeletonUtils.clone(src.scene);
+    // scheletro e abito con cappuccio
+    this.model = SkeletonUtils.clone(outfits![look.sex].scene);
     const model = this.model;
+    model.traverse((o) => this.boneMap.set(o.name, o));
 
-    const meshes: THREE.SkinnedMesh[] = [];
-    model.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.SkinnedMesh);
-      this.boneMap.set(o.name, o);
-    });
-    for (const mesh of meshes) {
+    const outfitMeshes: THREE.SkinnedMesh[] = [];
+    model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) outfitMeshes.push(o as THREE.SkinnedMesh); });
+    for (const mesh of outfitMeshes) {
+      if (st.hide?.test(mesh.name)) { mesh.visible = false; continue; }
       const old = mesh.material as THREE.MeshStandardMaterial;
       mesh.castShadow = true;
       mesh.frustumCulled = false;
-      if (old.name.startsWith('MI_Superhero')) {
-        const mat = suitMaterial(old.map, st, look, this.glowK);
-        mesh.material = mat;
-        this.materials.push(mat);
-        for (const [m, extra] of [[outlineMat, false], [new THREE.MeshToonMaterial({ color: 0x8a92a0, emissive: 0x1c2028, transparent: true, opacity: 0.95 }), true]] as const) {
-          const o2 = new THREE.SkinnedMesh(mesh.geometry, m);
-          o2.bind(mesh.skeleton, mesh.bindMatrix);
-          o2.frustumCulled = false;
-          o2.raycast = () => {};
-          mesh.add(o2);
-          if (extra) {
-            // armatura di metallo (Metal Skin): un guscio appena più grande del corpo
-            o2.name = 'armor';
-            o2.visible = false;
-            const am = m as THREE.MeshToonMaterial;
-            am.onBeforeCompile = (sh) => {
-              sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.022;');
-              sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0);
-                float band = step(0.5, fract(vViewPosition.y * 4.0));
-                gl_FragColor.rgb += vec3(0.85, 0.9, 1.0) * rim * 0.6 + band * 0.04;
-                #include <dithering_fragment>`);
-            };
-            am.customProgramCacheKey = () => 'armor';
-            this.materials.push(am);
-            this.armor.push(o2);
-          } else {
-            o2.name = 'outline';
-            this.outlines.push(o2);
-          }
-        }
-      } else if (old.name.startsWith('MI_Hair')) {
-        // sopracciglia
-        const mat = toon(look.hair, { map: old.map, alphaTest: 0.4, side: THREE.DoubleSide }, 0);
-        mesh.material = mat;
-        this.materials.push(mat);
-      } else {
-        // occhi: per alcuni elementi brillano
-        const glowEyes = kind === 'fire' || kind === 'lightning' || kind === 'shadow';
-        const mat = toon(0xffffff, { map: old.map, emissive: glowEyes ? st.glow : 0x000000, emissiveIntensity: glowEyes ? 0.6 : 0 }, 0);
-        mesh.material = mat;
-        this.materials.push(mat);
-      }
+      // la pelle di mani e braccia resta com'è, il resto prende i colori dell'elemento
+      const mat = old.name.startsWith('MI_Regular') ? old.clone() : outfitMaterial(old, st);
+      mesh.material = mat;
+      this.materials.push(mat);
+    }
+
+    // volto, occhi e sopracciglia dal corpo base, legati allo stesso scheletro
+    const head = SkeletonUtils.clone(bodies![look.sex].scene);
+    const heads: THREE.SkinnedMesh[] = [];
+    head.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) heads.push(o as THREE.SkinnedMesh); });
+    const host = outfitMeshes[0].parent!;
+    for (const mesh of heads) {
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      const bones = mesh.skeleton.bones.map((b) => this.boneMap.get(b.name) as THREE.Bone ?? b);
+      const skel = new THREE.Skeleton(bones, mesh.skeleton.boneInverses);
+      const mat = old.name.startsWith('MI_Superhero') ? headMaterial(old) : old.clone();
+      if (old.name.startsWith('MI_Hair')) { mat.alphaTest = 0.4; mat.side = THREE.DoubleSide; (mat as THREE.MeshStandardMaterial).color.setHex(look.hair).multiplyScalar(0.6); }
+      const m2 = new THREE.SkinnedMesh(mesh.geometry, mat);
+      m2.name = mesh.name;
+      m2.bind(skel, mesh.bindMatrix);
+      m2.frustumCulled = false;
+      m2.castShadow = true;
+      host.add(m2);
+      this.materials.push(mat);
+    }
+
+    // armatura di metallo (Metal Skin): un guscio metallico appena più grande dell'abito
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ae, metalness: 1, roughness: 0.28, transparent: true, opacity: 0.92 });
+    armorMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.018;');
+    };
+    armorMat.customProgramCacheKey = () => 'armor';
+    this.materials.push(armorMat);
+    for (const mesh of outfitMeshes) {
+      if (!/Body$|Arms$|Legs$|Hood/.test(mesh.name)) continue;
+      const a = new THREE.SkinnedMesh(mesh.geometry, armorMat);
+      a.bind(mesh.skeleton, mesh.bindMatrix);
+      a.frustumCulled = false;
+      a.visible = false;
+      a.raycast = () => {};
+      mesh.parent!.add(a);
+      this.armor.push(a);
     }
 
     // dimensioni reali: l'altezza dipende da elemento e corpo
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model, true);
     const h = Math.max(1, box.max.y - box.min.y);
-    const s = st.height[look.sex === 'm' ? 0 : 1] / h;
-    this.decorate(kind, look);
+    const s = st.height / h;
+    this.decorate(kind);
     model.scale.set(s * st.width, s, s * st.width);
     // pivot ai fianchi
     this.pivot.position.y = 1;
@@ -318,11 +338,11 @@ export class AnimatedHero {
         this.root.add(m);
       }
     }
-    this.spine = this.bone('spine_02');
+    this.spineBones = ['spine_01', 'spine_02', 'spine_03'].map((n) => this.bone(n)).filter((b): b is THREE.Object3D => !!b);
 
-    // mulinello d'acqua (Healing Water)
+    // mulinello d'acqua (Healing Water): compare solo durante l'abilità
     this.whirl = new THREE.Group();
-    const wm = new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+    const wm = new THREE.MeshStandardMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.5, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55 + i * 0.08, 0.025, 6, 40, Math.PI * 1.3), wm);
       ring.rotation.x = Math.PI / 2;
@@ -356,191 +376,127 @@ export class AnimatedHero {
     obj.position.copy(this.at(boneName)).add(offset);
     this.model.add(obj);
     if (b) b.attach(obj);
+    obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
     return obj;
   }
 
-  private glowMat(color: number, opacity = 1) {
-    const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
+  private std(params: THREE.MeshStandardMaterialParameters) {
+    const m = new THREE.MeshStandardMaterial(params);
     this.materials.push(m);
     return m;
   }
 
-  private toonMat(color: number, extra: THREE.MeshToonMaterialParameters = {}, rim = 0.25) {
-    const m = toon(color, extra, rim);
-    this.materials.push(m);
-    return m;
-  }
-
-  private decorate(kind: HeroKind, look: HeroLook) {
+  /**
+   * Accessorio solido fatto del proprio elemento (nessuna particella).
+   * La posa di partenza è a T: le braccia sono distese lungo l'asse X.
+   */
+  private decorate(kind: HeroKind) {
     const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const head = this.at('Head');
-    const top = head.y + (look.sex === 'm' ? 0.2 : 0.19);
-    const H = (x: number, y: number, z: number) => V(x, top - head.y + y, z);
-    const female = look.sex === 'f';
-
-    const rock = (r: number, color = 0x7d7268) => {
-      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r), this.toonMat(color, { map: brushTexture }, 0.2));
-      m.castShadow = true;
-      m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-      return m;
-    };
-    /** capelli: calotta + eventuale coda o ciocche */
-    const hairMat = this.toonMat(look.hair, {}, 0.3);
-    const cap = (scale = 1) => {
-      const c = new THREE.Mesh(new THREE.SphereGeometry(0.112 * scale, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
-      c.scale.set(1, 1, 1.12);
-      c.rotation.x = -0.25;
-      this.attach('Head', c, H(0, -0.11, -0.018));
-      return c;
-    };
-
+    const sides = [['l', 1], ['r', -1]] as const;
     switch (kind) {
       case 'earth': {
-        // barba corta e capelli scuri, spallacci e guanti di roccia, cristalli verdi sulla schiena
-        cap();
-        const beard = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), hairMat);
-        beard.scale.set(1.05, 0.9, 1);
-        this.attach('Head', beard, H(0, -0.2, 0.035));
-        for (const side of ['l', 'r']) {
-          const pad = rock(0.12);
-          pad.scale.set(1.4, 0.9, 1.25);
-          this.attach(`upperarm_${side}`, pad, V(0, 0.07, 0));
-          const g = rock(0.07, 0x8e8478);
-          g.scale.set(1.3, 1, 1.3);
-          this.attach(`hand_${side}`, g, V(0, 0.02, 0));
-          const knee = rock(0.06, 0x6a6058);
-          this.attach(`calf_${side}`, knee, V(0, 0.02, 0.06));
-        }
-        for (const [x, y] of [[-0.08, 0.05], [0.07, 0.1], [0, 0.18]]) {
-          const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), this.glowMat(0x7be05a));
-          c.scale.y = 2.2;
-          this.attach('spine_03', c, V(x, y, -0.16));
-        }
+        // spallacci e ginocchiere di roccia, nocche di pietra
+        const rock = this.std({ color: 0x80766a, roughness: 0.95, flatShading: true });
+        const moss = this.std({ color: 0x4f6a2e, roughness: 1, flatShading: true });
+        sides.forEach(([s, x], i) => {
+          const pad = new THREE.Mesh(rockGeometry(0.11, i * 3 + 1), rock);
+          pad.scale.set(1.25, 0.75, 1.15);
+          this.attach(`upperarm_${s}`, pad, V(x * 0.03, 0.08, 0));
+          const moss1 = new THREE.Mesh(rockGeometry(0.05, i + 7, 0), moss);
+          moss1.scale.set(1.4, 0.4, 1.2);
+          this.attach(`upperarm_${s}`, moss1, V(x * 0.02, 0.15, 0));
+          const knuck = new THREE.Mesh(rockGeometry(0.045, i * 5 + 2), rock);
+          knuck.scale.set(1.3, 0.8, 1.1);
+          this.attach(`hand_${s}`, knuck, V(x * 0.06, 0.03, 0));
+          const knee = new THREE.Mesh(rockGeometry(0.06, i * 2 + 4), rock);
+          knee.scale.set(1, 1.2, 0.7);
+          this.attach(`calf_${s}`, knee, V(0, 0.02, 0.07));
+        });
         break;
       }
       case 'fire': {
-        // capelli di fiamma e fiamme su mani e spalle
-        const cols = [0xff4a1a, 0xff8a3c, 0xffd26a];
-        for (let i = 0; i < 9; i++) {
-          const f = new THREE.Mesh(new THREE.ConeGeometry(0.05 - (i % 3) * 0.008, 0.22 - (i % 3) * 0.05, 6), this.glowMat(cols[i % 3]));
-          const a = (i / 9) * Math.PI * 2;
-          this.attach('Head', f, H(Math.cos(a) * 0.065, 0.02, Math.sin(a) * 0.075 - 0.03));
-          f.rotation.x -= 0.45;
-          this.flicker.push(f);
-        }
-        for (const side of ['l', 'r']) {
-          const f = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.2, 6), this.glowMat(0xffa53c, 0.9));
-          this.attach(`hand_${side}`, f, V(0, 0.05, 0));
-          this.flicker.push(f);
-          // fiamme sulle spalle, agganciate al busto così restano dritte
-          const sx = (side === 'l' ? 1 : -1) * 0.17;
-          for (let k = 0; k < 2; k++) {
-            const s2 = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.2 - k * 0.07, 6), this.glowMat(k ? 0xffd26a : 0xff5a2a));
-            this.attach('spine_03', s2, V(sx, 0.2 + k * 0.02, -0.03));
-            this.flicker.push(s2);
+        // bracciali e spallaccio di ossidiana con crepe di brace che pulsano piano
+        const obs = this.std({ color: 0x1a1414, roughness: 0.22, metalness: 0.2, flatShading: true, emissive: 0xff4a10, emissiveIntensity: 0 });
+        obs.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vP;')
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+              float k = abs(sin(vP.x * 90.0 + sin(vP.y * 70.0) * 2.0) * sin(vP.z * 80.0 + vP.y * 40.0));
+              totalEmissiveRadiance = vec3(1.0, 0.32, 0.06) * (1.0 - smoothstep(0.0, 0.12, k)) * 1.6;`);
+        };
+        sides.forEach(([s, x], i) => {
+          const br = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.17, 7), obs);
+          br.rotation.z = Math.PI / 2;
+          this.attach(`lowerarm_${s}`, br, V(x * 0.13, 0, 0));
+          if (s === 'l') {
+            const pad = new THREE.Mesh(rockGeometry(0.11, 11 + i), obs);
+            pad.scale.set(1.3, 0.7, 1.15);
+            this.attach('upperarm_l', pad, V(0.03, 0.08, 0));
           }
-        }
+        });
         break;
       }
       case 'air': {
-        // capelli bianchi raccolti in una coda mossa dal vento, anelli di vento attorno al busto
-        cap();
-        const tailMat = this.toonMat(look.hair, {}, 0.35);
-        const tail = new THREE.Group();
-        for (let i = 0; i < 4; i++) {
-          const seg = new THREE.Mesh(new THREE.SphereGeometry(0.05 - i * 0.008, 10, 8), tailMat);
-          seg.scale.y = 1.8;
-          seg.position.set(0, -i * 0.1, -i * 0.04);
-          tail.add(seg);
+        // sciarpa lunga e leggera che il vento tira indietro
+        const silk = this.std({ color: 0xdff2fb, roughness: 0.6, side: THREE.DoubleSide });
+        for (const [x, len] of [[0.05, 0.75], [-0.04, 0.6]] as const) {
+          const g = new THREE.PlaneGeometry(0.11, len, 1, 8).translate(0, -len / 2, 0);
+          const p = g.getAttribute('position');
+          for (let i = 0; i < p.count; i++) { const y = -p.getY(i); p.setZ(i, -y * y * 0.6); }
+          g.computeVertexNormals();
+          const scarf = new THREE.Mesh(g, silk);
+          this.attach('spine_03', scarf, V(x, 0.2, -0.13));
+          this.sways.push({ o: scarf, base: scarf.rotation.clone(), amt: 0.12 });
         }
-        tail.rotation.x = 0.5;
-        this.attach('Head', tail, H(0, -0.05, -0.12));
-        this.spinners.push({ o: tail, speed: 0, axis: 'z' });
-        const ringMat = this.glowMat(0xc8f4ff, 0.65);
-        for (const [y, r] of [[0.95, 0.3], [1.2, 0.34]] as const) {
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 6, 40, Math.PI * 1.4), ringMat);
-          ring.rotation.x = Math.PI / 2;
-          const g = new THREE.Group();
-          g.add(ring);
-          g.position.y = y;
-          this.model.add(g);
-          this.spinners.push({ o: g, speed: y > 1 ? -2.4 : 2, axis: 'y' });
-        }
-        for (const side of ['l', 'r']) {
-          const g = new THREE.Group();
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.008, 6, 24, Math.PI * 1.5), ringMat);
-          g.add(ring);
-          this.attach(`lowerarm_${side}`, g, V(0, 0, 0));
-          this.spinners.push({ o: ring, speed: 6, axis: 'z' });
-        }
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 20), silk);
+        ring.rotation.x = Math.PI / 2;
+        this.attach('neck_01', ring, V(0, -0.02, 0.0));
         break;
       }
       case 'water': {
-        // capelli lunghi blu che scendono sulle spalle, sfere d'acqua in orbita
-        cap(1.04);
-        const longMat = this.toonMat(look.hair, {}, 0.35);
-        const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.28, 6, 12), longMat);
-        back.scale.set(1.15, 1, 0.45);
-        this.attach('Head', back, H(0, -0.3, -0.07));
-        for (const x of [-0.085, 0.085]) {
-          const lock = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.16, 4, 8), longMat);
-          this.attach('Head', lock, H(x, -0.2, 0.0));
-        }
-        const g = new THREE.Group();
-        g.position.y = 1.05;
-        for (let i = 0; i < 3; i++) {
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), this.glowMat(0x7fd4ff, 0.85));
-          const a = (i / 3) * Math.PI * 2;
-          orb.position.set(Math.cos(a) * 0.45, Math.sin(a * 2) * 0.1, Math.sin(a) * 0.45);
-          g.add(orb);
-        }
-        this.model.add(g);
-        this.spinners.push({ o: g, speed: 1.8, axis: 'y' });
+        // cristalli di ghiaccio sulle spalle e bracciali di madreperla
+        const ice = this.std({ color: 0xbfeeff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.85, flatShading: true });
+        const pearl = this.std({ color: 0xe8f2f4, roughness: 0.25, metalness: 0.3 });
+        sides.forEach(([s, x], i) => {
+          for (let k = 0; k < 3; k++) {
+            const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), ice);
+            c.scale.set(1, 2.6 - k * 0.5, 1);
+            c.rotation.z = -x * (0.3 + k * 0.35);
+            this.attach(`upperarm_${s}`, c, V(x * (0.02 + k * 0.04), 0.13 - k * 0.015, -0.02 + k * 0.02));
+          }
+          const b = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 20), pearl);
+          b.rotation.y = Math.PI / 2;
+          this.attach(`lowerarm_${s}`, b, V(x * 0.2, 0, 0));
+          void i;
+        });
         break;
       }
       case 'lightning': {
-        // capelli a punte elettriche, piccoli fulmini che scorrono sulle braccia
-        cap(0.98);
-        for (let i = 0; i < 9; i++) {
-          const a = (i / 9) * Math.PI * 2;
-          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.22, 5), this.glowMat(i % 2 ? 0xfff06a : 0xffffff));
-          spike.rotation.set(Math.sin(a) * 1.1 - 0.3, 0, -Math.cos(a) * 1.1);
-          this.attach('Head', spike, H(Math.cos(a) * 0.07, -0.01, Math.sin(a) * 0.075 - 0.03));
-          this.flicker.push(spike);
-        }
-        const mat = new THREE.LineBasicMaterial({ color: 0xfff6a0, transparent: true });
-        this.materials.push(mat);
-        for (let i = 0; i < 4; i++) {
-          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 6 }, () => new THREE.Vector3())), mat);
-          line.frustumCulled = false;
-          this.root.add(line);
-          this.bolts.push(line);
-        }
+        // bobine di rame sugli avambracci e una batteria sulla schiena
+        const copper = this.std({ color: 0xc07a40, metalness: 1, roughness: 0.3 });
+        const cell = this.std({ color: 0x2a2c34, metalness: 0.6, roughness: 0.4 });
+        const glow = this.std({ color: 0x3a3000, emissive: 0xffd21f, emissiveIntensity: 1.2 });
+        sides.forEach(([s, x]) => {
+          for (let k = 0; k < 3; k++) {
+            const c = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.011, 8, 20), copper);
+            c.rotation.y = Math.PI / 2;
+            this.attach(`lowerarm_${s}`, c, V(x * (0.06 + k * 0.045), 0, 0));
+          }
+        });
+        const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 16), cell);
+        this.attach('spine_03', bat, V(0, -0.02, -0.17));
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.03, 16), glow);
+        this.attach('spine_03', band, V(0, 0.03, -0.17));
         break;
       }
       case 'shadow': {
-        // cappuccio, capelli lunghi viola scuro e code di sciarpa
-        const hoodMat = this.toonMat(0x221a2e, {}, 0.3);
-        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), hoodMat);
-        hood.scale.set(1.05, 1.15, 1.15);
-        hood.rotation.x = -0.4;
-        this.attach('Head', hood, H(0, -0.12, -0.03));
-        const hair = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.22, 6, 12), this.toonMat(look.hair, {}, 0.35));
-        hair.scale.set(1.1, 1, 0.45);
-        this.attach('Head', hair, H(0, -0.3, -0.08));
-        for (const x of [-0.05, 0.05]) {
-          const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.015), hoodMat);
-          tail.rotation.x = 0.35;
-          this.attach('spine_03', tail, V(x, -0.05, -0.17));
-        }
-        if (female) {
-          // pugnali alla cintura
-          for (const x of [-0.14, 0.14]) {
-            const d = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.22, 4), this.glowMat(0xb57aff));
-            d.rotation.x = Math.PI;
-            this.attach('pelvis', d, V(x, -0.05, 0.02));
-          }
-        }
+        // maschera di stoffa sul volto: si vedono solo gli occhi
+        const mask = this.std({ color: 0x18121e, roughness: 0.85, side: THREE.DoubleSide });
+        const g = new THREE.SphereGeometry(0.105, 18, 10, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.5, Math.PI * 0.3);
+        const m = new THREE.Mesh(g, mask);
+        m.scale.set(1, 1.15, 1.18);
+        this.attach('Head', m, V(0, 0.09, 0.005));
         break;
       }
     }
@@ -596,7 +552,7 @@ export class AnimatedHero {
     let clip = spec.clip;
     if (spec.mirror) {
       this.leftNext = !this.leftNext;
-      if (this.leftNext) clip = clip === 'Punch_Cross' ? 'Punch_Jab' : clip === 'Sword_Attack' ? 'Punch_Jab' : clip;
+      if (this.leftNext) clip = spec.mirror;
     }
     if (spec.full && !this.wasDead) {
       this.playFull(clip, spec.len, spec.scale);
@@ -629,12 +585,19 @@ export class AnimatedHero {
       m.transparent = on || m.userData.baseTransparent;
       m.opacity = on ? 0.18 : m.userData.baseOpacity;
     }
-    for (const o of this.outlines) o.visible = !on;
   }
 
   /** contorno viola (bersaglio del Back Stab) */
   setHighlight(on: boolean) {
-    for (const o of this.outlines) o.material = on ? highlightMat : outlineMat;
+    if (this.root.userData.hl === on) return;
+    this.root.userData.hl = on;
+    for (const m of this.materials) {
+      const s = m as THREE.MeshStandardMaterial;
+      if (!s.emissive) continue;
+      if (s.userData.baseEmissive === undefined) { s.userData.baseEmissive = s.emissive.getHex(); s.userData.baseEI = s.emissiveIntensity; }
+      s.emissive.setHex(on ? 0x8a3aff : s.userData.baseEmissive);
+      s.emissiveIntensity = on ? 0.7 : s.userData.baseEI;
+    }
   }
 
   /**
@@ -820,69 +783,46 @@ export class AnimatedHero {
         if (fwd < -0.5) {
           legs = 'Walk_Loop';
           scale = -1.5;
-          targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, -fwd), -0.9, 0.9);
+          targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, -fwd), -0.7, 0.7);
         } else {
           legs = speed > 7.9 ? 'Sprint_Loop' : 'Jog_Fwd_Loop';
           scale = THREE.MathUtils.clamp(speed / (legs === 'Sprint_Loop' ? 9 : 6.5), 0.7, 1.4);
-          targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, Math.max(fwd, 0.01)), -1.1, 1.1);
+          targetTurn = THREE.MathUtils.clamp(Math.atan2(-side, Math.max(fwd, 0.01)), -0.85, 0.85);
         }
       }
-      this.setLegs(legs);
+      this.setLegs(legs, 0.25);
       this.curLegs?.setEffectiveTimeScale(scale);
 
       if (this.upperOnceT <= 0) {
         if (aiming > 0.5) { this.setUpper('Spell_Simple_Idle_Loop', 0.12); this.curUpper?.setEffectiveTimeScale(1); }
-        else { this.setUpper(legs, 0.2, false, true); this.curUpper?.setEffectiveTimeScale(scale); }
+        else { this.setUpper(legs, 0.25, false, true); this.curUpper?.setEffectiveTimeScale(scale); }
       }
     }
-    this.turn += (targetTurn - this.turn) * Math.min(1, dt * 10);
+    this.turn += (targetTurn - this.turn) * Math.min(1, dt * 7);
     this.model.rotation.y = this.turn;
 
     this.mixer.update(dt);
 
-    // il busto compensa la rotazione delle gambe, così guarda sempre avanti
-    if (this.spine && Math.abs(this.turn) > 0.01) {
+    // il busto compensa la rotazione delle gambe, così guarda sempre avanti:
+    // la torsione è divisa tra le tre vertebre, come in un corpo vero
+    if (this.spineBones.length && Math.abs(this.turn) > 0.01) {
       this.model.updateMatrixWorld(true);
-      this.rotWorld(this.spine, new THREE.Vector3(0, 1, 0), -this.turn);
+      const share = [0.25, 0.35, 0.4];
+      this.spineBones.forEach((b, i) => {
+        this.rotWorld(b, new THREE.Vector3(0, 1, 0), -this.turn * share[i]);
+        b.updateMatrixWorld(true);
+      });
     }
     this.applyOverlay(dt);
     this.pivot.rotation.x += this.lean.x;
     this.pivot.rotation.z = this.lean.y;
 
-    // dettagli animati dell'elemento
-    for (const f of this.flicker) f.scale.y = 1 + Math.sin(this.t * 16 + f.id) * 0.25;
-    for (const s of this.spinners) {
-      if (s.speed === 0) s.o.rotation.z = Math.sin(this.t * 7) * 0.25; // coda al vento
-      else s.o.rotation[s.axis] += s.speed * dt;
+    // stoffa leggera mossa dal movimento
+    const wind = Math.min(1, speed / 7);
+    for (const s of this.sways) {
+      s.o.rotation.x = s.base.x - wind * 0.5 + Math.sin(this.t * 2.2 + s.o.id) * s.amt;
     }
     this.whirl.rotation.y += dt * 5;
-    if (this.bolts.length) this.updateBolts();
     this.statusFx(dt);
-    const glowTarget = (this.upperOnceT > 0 ? 1 : 0) + (this.status.includes('c') ? 1.2 : 0);
-    this.glowK.value += (glowTarget - this.glowK.value) * Math.min(1, dt * 10);
-  }
-
-  /** fulmini che scorrono tra spalla e mano (di più con il Conduit) */
-  private updateBolts() {
-    if (Math.random() > 0.35) return;
-    this.root.updateMatrixWorld(true);
-    const inv = this.root.matrixWorld.clone().invert();
-    const conduit = this.status.includes('c');
-    const pairs: [string, string][] = [['upperarm_l', 'hand_l'], ['upperarm_r', 'hand_r'], ['spine_03', 'thigh_l'], ['spine_03', 'thigh_r']];
-    pairs.forEach(([from, to], i) => {
-      const line = this.bolts[i];
-      if (!line) return;
-      const a = this.bone(from)!.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
-      const b = this.bone(to)!.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
-      const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const j = conduit ? 0.25 : 0.08;
-      for (let k = 0; k < pos.count; k++) {
-        const q = a.clone().lerp(b, k / (pos.count - 1));
-        if (k > 0 && k < pos.count - 1) q.add(new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j));
-        pos.setXYZ(k, q.x, q.y, q.z);
-      }
-      pos.needsUpdate = true;
-      line.visible = (i < 2 || conduit) && Math.random() > 0.3 && this.root.userData.ghost !== true && this.pivot.visible;
-    });
   }
 }
