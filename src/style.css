@@ -22,6 +22,18 @@ body { font-family: 'Nunito', system-ui, sans-serif; color: #f4ead8; user-select
           mask: radial-gradient(circle, transparent 6px, #000 7px);
   transition: opacity .15s; }
 #hitmarker.show { opacity: 1; transition: none; }
+#hitmarker { --hm: #ffffff;
+  background:
+    linear-gradient(45deg, transparent 44%, var(--hm) 44%, var(--hm) 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, var(--hm) 44%, var(--hm) 56%, transparent 56%);
+  filter: drop-shadow(0 0 2px rgba(0,0,0,.8)); }
+#hitmarker.head { --hm: #ff3b2f; }
+#hitmarker.kill { --hm: #ffc23a; }
+#hitmarker.pop { animation: hm-pop .18s ease-out; }
+#hitmarker.kill.pop { animation: hm-pop .3s ease-out; }
+@keyframes hm-pop { from { transform: scale(1.7) rotate(8deg); } to { transform: scale(1); } }
+#crosshair.kick { animation: ch-kick .12s ease-out; }
+@keyframes ch-kick { from { transform: scale(1.5); } to { transform: scale(1); } }
 
 #bottom-left { position: absolute; left: 32px; bottom: 28px; width: 280px; }
 .hp-label { font-family: 'Lilita One', sans-serif; letter-spacing: 2px; font-size: 14px; opacity: .8; }

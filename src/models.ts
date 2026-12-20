@@ -6,143 +6,58 @@ import type { HeroKind, HeroLook } from './character';
 import type { Effects } from './fx';
 
 /**
- * Eroi realistici costruiti con modelli gratuiti (licenza CC0) di Quaternius:
- * - abiti con cappuccio "Ranger" della raccolta Modular Character Outfits - Fantasy;
- * - testa e volto dei Universal Base Characters;
- * - animazioni della Universal Animation Library 1 e 2 (stesso scheletro).
- * Ogni elemento ha i suoi colori di stoffa, cuoio e metallo e un accessorio solido
- * fatto del proprio elemento. Nessun effetto particellare sul modello di base.
+ * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): un modello per eroe,
+ * con scheletro aggiunto automaticamente (lo stesso dei Universal Base Characters di Quaternius)
+ * e animazioni della Universal Animation Library 1 e 2 (CC0).
  */
 
 interface ElementStyle {
-  /** stoffa chiara e scura (sostituiscono i due verdi dell'abito originale) */
-  cloth: number;
-  cloth2: number;
-  leather: number;
-  metal: number;
-  metalness: number;
-  /** altezza in metri e allargamento di spalle e fianchi */
+  /** file del modello in public/models/heroes */
+  file: string;
+  /** altezza in metri */
   height: number;
-  width: number;
-  /** parti dell'abito da togliere */
-  hide: RegExp | null;
 }
 
 const STYLES: Record<HeroKind, ElementStyle> = {
-  earth: { cloth: 0xb08440, cloth2: 0x5c3f22, leather: 0x3e2a1a, metal: 0x8c867a, metalness: 0.15, height: 1.95, width: 1.08, hide: null },
-  fire: { cloth: 0xe0381c, cloth2: 0x8a1a0c, leather: 0x2a1c18, metal: 0xd89a3a, metalness: 0.9, height: 1.85, width: 1, hide: /Acc_Pauldron/ },
-  air: { cloth: 0xd8e2e8, cloth2: 0x7cc4ec, leather: 0xe2d2b8, metal: 0xe0e6ea, metalness: 0.9, height: 1.71, width: 0.96, hide: /Acc_Pauldron|Arms_Bracer/ },
-  water: { cloth: 0x2aa0e8, cloth2: 0x0a3e7a, leather: 0x1a3550, metal: 0xc4e6f0, metalness: 0.9, height: 1.75, width: 1, hide: /Arms_Bracer/ },
+  earth: { file: 'oren', height: 1.95 },
+  fire: { file: 'ignis', height: 1.86 },
+  air: { file: 'bree', height: 1.74 },
+  water: { file: 'koralia', height: 1.78 },
 };
 
 /** ossa del busto: queste seguono le animazioni "da sopra la vita" */
 const UPPER = /^(spine_0[23]|neck_01|Head|clavicle_|upperarm_|lowerarm_|hand_|index_|middle_|pinky_|ring_|thumb_)/;
 
-let bodies: Record<'m' | 'f', GLTF> | null = null;
-let outfits: Record<'m' | 'f', GLTF> | null = null;
+let heroes: Record<HeroKind, GLTF> | null = null;
 const legsClips = new Map<string, THREE.AnimationClip>();
 const upperClips = new Map<string, THREE.AnimationClip>();
 let fxRef: Effects | null = null;
 
-export const modelsReady = () => bodies !== null;
+export const modelsReady = () => heroes !== null;
 /** effetti particellari usati durante le abilità (scatti, aure) */
 export const setAvatarFx = (fx: Effects) => (fxRef = fx);
 
-/** carica corpi, abiti e animazioni; onProgress riceve un numero da 0 a 1 */
+/** carica eroi e animazioni; onProgress riceve un numero da 0 a 1 */
 export async function loadModels(onProgress: (k: number) => void) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const files = ['Anims.glb', 'Anims2.glb', 'Male.glb', 'Female.glb', 'MaleOutfit.glb', 'FemaleOutfit.glb'];
+  const kinds: HeroKind[] = ['earth', 'fire', 'air', 'water'];
+  const files = ['Anims.glb', 'Anims2.glb', ...kinds.map((k) => 'heroes/' + STYLES[k].file + '.glb')];
   const loaded = files.map(() => 0);
-  const weights = [0.3, 0.38, 0.06, 0.06, 0.1, 0.1];
+  const weights = [0.15, 0.25, 0.15, 0.15, 0.15, 0.15];
   const report = () => onProgress(loaded.reduce((a, k, i) => a + k * weights[i], 0));
-  const [anims, anims2, male, female, maleO, femaleO] = await Promise.all(files.map((f, i) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f, (e) => {
+  const [anims, anims2, ...models] = await Promise.all(files.map((f, i) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f, (e) => {
     if (e.total) { loaded[i] = e.loaded / e.total; report(); }
   })));
   const bone = (t: THREE.KeyframeTrack) => t.name.slice(0, t.name.lastIndexOf('.'));
   for (const c of [...anims.animations, ...anims2.animations]) {
-    // niente spostamenti della radice: il movimento lo decide il gioco
-    const tracks = c.tracks.filter((t) => !(bone(t) === 'root' && t.name.endsWith('.position')));
+    // solo rotazioni (le proporzioni restano quelle dell'eroe); il bacino tiene l'altezza.
+    // Nessuno spostamento della radice: il movimento lo decide il gioco
+    const tracks = c.tracks.filter((t) => !t.name.endsWith('.position') || bone(t) === 'pelvis');
     legsClips.set(c.name, new THREE.AnimationClip(c.name + '_legs', c.duration, tracks.filter((t) => !UPPER.test(bone(t)))));
     upperClips.set(c.name, new THREE.AnimationClip(c.name + '_upper', c.duration, tracks.filter((t) => UPPER.test(bone(t)))));
   }
-  for (const g of [male, female]) markSkin(g.scene);
-  bodies = { m: male, f: female };
-  outfits = { m: maleO, f: femaleO };
+  heroes = Object.fromEntries(kinds.map((k, i) => [k, models[i]])) as Record<HeroKind, GLTF>;
   onProgress(1);
-}
-
-/** segna quali vertici appartengono a testa e collo: del corpo base si tiene solo il volto */
-function markSkin(scene: THREE.Object3D) {
-  scene.traverse((o) => {
-    const m = o as THREE.SkinnedMesh;
-    if (!m.isSkinnedMesh || !(m.material as THREE.Material).name.startsWith('MI_Superhero')) return;
-    const names = m.skeleton.bones.map((b) => b.name);
-    const head = names.indexOf('Head'), neck = names.indexOf('neck_01');
-    const si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight');
-    const out = new Float32Array(si.count);
-    for (let v = 0; v < si.count; v++) {
-      let w = 0;
-      for (let k = 0; k < 4; k++) {
-        const idx = si.getComponent(v, k), wt = sw.getComponent(v, k);
-        if (idx === head) w += wt;
-        else if (idx === neck) w += wt;
-      }
-      out[v] = w;
-    }
-    m.geometry.setAttribute('aSkin', new THREE.BufferAttribute(out, 1));
-  });
-}
-
-/** volto: il materiale originale, ma del corpo base resta solo testa e collo (il resto è sotto l'abito) */
-function headMaterial(old: THREE.MeshStandardMaterial) {
-  const m = old.clone();
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSkin;\nvarying float vSkin;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aSkin;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSkin;')
-      .replace('void main() {', 'void main() {\n  if (vSkin < 0.5) discard;');
-  };
-  m.customProgramCacheKey = () => 'head';
-  return m;
-}
-
-/**
- * abito: i due verdi diventano le stoffe dell'elemento, il marrone il cuoio, il grigio il metallo.
- * La luminosità della texture originale resta, così pieghe e cuciture si vedono ancora.
- */
-function outfitMaterial(old: THREE.MeshStandardMaterial, st: ElementStyle) {
-  const m = old.clone();
-  const col = (c: number) => new THREE.Color(c);
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uCloth = { value: col(st.cloth) };
-    sh.uniforms.uCloth2 = { value: col(st.cloth2) };
-    sh.uniforms.uLeather = { value: col(st.leather) };
-    sh.uniforms.uMetal = { value: col(st.metal) };
-    sh.uniforms.uMetalness = { value: st.metalness };
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uCloth, uCloth2, uLeather, uMetal;\nuniform float uMetalness;\nfloat gMetal = 0.0;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        {
-          vec3 c = diffuseColor.rgb;
-          float lum = dot(c, vec3(0.3, 0.59, 0.11));
-          float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-          float green = smoothstep(1.05, 1.25, c.g / max(max(c.r, c.b), 0.002));
-          float brown = smoothstep(1.3, 1.8, c.r / max(c.b, 0.002)) * step(c.g, c.r * 1.05) * (1.0 - green);
-          float grey = (1.0 - smoothstep(1.1, 1.35, max(c.r, max(c.g, c.b)) / max(min(c.r, min(c.g, c.b)), 0.002))) * smoothstep(0.03, 0.08, lum) * (1.0 - green) * (1.0 - brown);
-          float light = smoothstep(0.08, 0.2, lum);
-          vec3 cloth = mix(uCloth2 * clamp(lum / 0.035, 0.3, 1.8), uCloth * clamp(lum / 0.25, 0.3, 1.5), light);
-          c = mix(c, cloth, green);
-          c = mix(c, uLeather * clamp(lum / 0.06, 0.3, 1.8), brown);
-          c = mix(c, uMetal * clamp(lum / 0.35, 0.4, 1.5), grey);
-          gMetal = grey;
-          diffuseColor.rgb = min(c, vec3(0.92));
-        }`)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, uMetalness, gMetal);');
-  };
-  m.customProgramCacheKey = () => 'outfit';
-  return m;
 }
 
 /** roccia, ossidiana, ghiaccio: superficie irregolare fatta da un poliedro deformato */
@@ -165,7 +80,7 @@ type Once = 'shoot' | 'cast' | 'hit' | 'cheer';
 /** movimento extra fatto a mano, sopra l'animazione */
 type Overlay = 'kick' | 'flip' | 'clap' | 'reach' | 'raise' | 'charge';
 
-type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: string; next?: string };
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; overlay?: Overlay; olen?: number; mirror?: string; next?: string; from?: number };
 
 /**
  * Animazione di ogni abilità (la chiave è quella dei messaggi di rete).
@@ -179,31 +94,36 @@ const ABILITY_ANIM: Record<string, AnimSpec> = {
   // Oren (terra)
   slab: { clip: 'Spell_Simple_Enter', len: 0.42, scale: 1.3, overlay: 'raise', olen: 0.42, next: 'slabthrow' },
   slabthrow: { clip: 'OverhandThrow', len: 0.5, scale: 2.4 },
-  stomp: { clip: 'Sword_Attack', len: 0.7, scale: 1.5, full: true, overlay: 'clap', olen: 0.45 },
-  wall: { clip: 'Crouch_Idle_Loop', len: 0.6, scale: 1, full: true },
+  stomp: { clip: 'Jump_Land', len: 0.7, scale: 1.4, full: true, overlay: 'kick', olen: 0.5 },
+  wall: { clip: 'Farm_PlantSeed', len: 0.6, scale: 1.8, full: true, from: 0.7 },
   wallkick: { clip: 'Idle_Loop', len: 0.5, scale: 1, overlay: 'kick', olen: 0.5 },
-  metal: { clip: 'Spell_Simple_Enter', len: 0.7, scale: 1.2 },
+  metal: { clip: 'Sword_Block', len: 0.8, scale: 1.2 },
   rocktomp: { clip: 'Spell_Simple_Enter', len: 0.9, scale: 1.1, overlay: 'raise', olen: 0.9 },
   // Ignis (fuoco)
   wisp: { clip: 'Spell_Simple_Shoot', len: 0.35, scale: 1.6 },
-  flame: { clip: 'Idle_Loop', len: 0.25, scale: 1, overlay: 'reach', olen: 0.25 },
+  flame: { clip: 'Push_Loop', len: 0.25, scale: 1, from: 0.9 },
   fbcharge: { clip: 'Spell_Simple_Idle_Loop', len: 0.4, scale: 1, overlay: 'charge', olen: 0.4 },
   fireball: { clip: 'OverhandThrow', len: 0.6, scale: 2.1 },
-  pillar: { clip: 'Spell_Simple_Shoot', len: 0.5, scale: 1.1, overlay: 'raise', olen: 0.5 },
-  meteorup: { clip: 'Jump_Start', len: 0.6, scale: 0.8, full: true, overlay: 'raise', olen: 0.6 },
+  pillar: { clip: 'Shield_OneShot', len: 0.5, scale: 1.3, overlay: 'raise', olen: 0.5 },
+  meteorup: { clip: 'NinjaJump_Start', len: 0.6, scale: 1.2, full: true, overlay: 'raise', olen: 0.6 },
   // Bree (aria)
   'base-air': { clip: 'Punch_Cross', len: 0.3, scale: 1.8, mirror: 'Punch_Jab' },
   flystep: { clip: 'NinjaJump_Start', len: 0.55, scale: 1.6, full: true, overlay: 'flip', olen: 0.55 },
-  airslash: { clip: 'Idle_Loop', len: 0.45, scale: 1, overlay: 'clap', olen: 0.45 },
-  stream: { clip: 'Idle_Loop', len: 0.7, scale: 1, overlay: 'reach', olen: 0.7 },
-  hurricane: { clip: 'Spell_Simple_Enter', len: 0.9, scale: 1.3, overlay: 'raise', olen: 0.9 },
+  airslash: { clip: 'Melee_Hook', len: 0.45, scale: 1.1 },
+  stream: { clip: 'Push_Loop', len: 0.7, scale: 1, from: 0.9 },
+  hurricane: { clip: 'Sword_Regular_C', len: 0.9, scale: 1.4, full: true },
   // Koralia (acqua)
   'base-water': { clip: 'Sword_Regular_A', len: 0.4, scale: 1.3, mirror: 'Sword_Regular_B' },
-  icespikes: { clip: 'PickUp_Table', len: 0.6, scale: 1.7, full: true },
+  icespikes: { clip: 'Farm_PlantSeed', len: 0.6, scale: 2, full: true, from: 0.6 },
   bubble: { clip: 'Spell_Simple_Shoot', len: 0.2, scale: 2.2 },
-  healwater: { clip: 'Idle_Torch_Loop', len: 0.8, scale: 1, overlay: 'raise', olen: 0.8 },
-  tsunami: { clip: 'Idle_Loop', len: 0.9, scale: 1, overlay: 'reach', olen: 0.9 },
+  healwater: { clip: 'Consume', len: 0.8, scale: 1.3 },
+  tsunami: { clip: 'Push_Loop', len: 0.9, scale: 1.2, from: 0.5 },
 };
+
+const FLASH_COLOR = new THREE.Color(0xfff2e0);
+
+/** da dove partono le clip usate durante gli scatti (secondi) */
+const DASH_FROM: Record<string, number> = { Shield_Dash: 0.35, Sword_Dash: 0.4 };
 
 export class AnimatedHero {
   root = new THREE.Group();
@@ -227,7 +147,6 @@ export class AnimatedHero {
   private spineBones: THREE.Object3D[] = [];
   private turn = 0;
   private t = Math.random() * 10;
-  private sways: { o: THREE.Object3D; base: THREE.Euler; amt: number }[] = [];
   private boneMap = new Map<string, THREE.Object3D>();
   /** ossa ritoccate a mano nell'ultimo fotogramma, con la posa che avevano prima */
   private touched = new Map<THREE.Object3D, THREE.Quaternion>();
@@ -246,59 +165,37 @@ export class AnimatedHero {
   private lean = new THREE.Vector2();
   private vel = new THREE.Vector2();
   private emitT = 0;
-  readonly sex: 'm' | 'f';
+  private flashT = 0;
+  private flashing = false;
+  private armorMat: THREE.Material | null = null;
 
   constructor(public look: HeroLook) {
     const kind = look.kind;
     const st = STYLES[kind];
-    this.sex = look.sex;
-    // scheletro e abito con cappuccio
-    this.model = SkeletonUtils.clone(outfits![look.sex].scene);
+    // modello dell'eroe con il suo scheletro
+    this.model = SkeletonUtils.clone(heroes![kind].scene);
     const model = this.model;
     model.traverse((o) => this.boneMap.set(o.name, o));
-
-    const outfitMeshes: THREE.SkinnedMesh[] = [];
-    model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) outfitMeshes.push(o as THREE.SkinnedMesh); });
-    for (const mesh of outfitMeshes) {
-      if (st.hide?.test(mesh.name)) { mesh.visible = false; continue; }
-      const old = mesh.material as THREE.MeshStandardMaterial;
+    const meshes: THREE.SkinnedMesh[] = [];
+    model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
+    for (const mesh of meshes) {
+      const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+      mat.metalness = Math.min(mat.metalness, 0.6);
+      mesh.material = mat;
       mesh.castShadow = true;
       mesh.frustumCulled = false;
-      // la pelle di mani e braccia resta com'è, il resto prende i colori dell'elemento
-      const mat = old.name.startsWith('MI_Regular') ? old.clone() : outfitMaterial(old, st);
-      mesh.material = mat;
       this.materials.push(mat);
     }
 
-    // volto, occhi e sopracciglia dal corpo base, legati allo stesso scheletro
-    const head = SkeletonUtils.clone(bodies![look.sex].scene);
-    const heads: THREE.SkinnedMesh[] = [];
-    head.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) heads.push(o as THREE.SkinnedMesh); });
-    const host = outfitMeshes[0].parent!;
-    for (const mesh of heads) {
-      const old = mesh.material as THREE.MeshStandardMaterial;
-      const bones = mesh.skeleton.bones.map((b) => this.boneMap.get(b.name) as THREE.Bone ?? b);
-      const skel = new THREE.Skeleton(bones, mesh.skeleton.boneInverses);
-      const mat = old.name.startsWith('MI_Superhero') ? headMaterial(old) : old.clone();
-      if (old.name.startsWith('MI_Hair')) { mat.alphaTest = 0.4; mat.side = THREE.DoubleSide; (mat as THREE.MeshStandardMaterial).color.setHex(look.hair).multiplyScalar(0.6); }
-      const m2 = new THREE.SkinnedMesh(mesh.geometry, mat);
-      m2.name = mesh.name;
-      m2.bind(skel, mesh.bindMatrix);
-      m2.frustumCulled = false;
-      m2.castShadow = true;
-      host.add(m2);
-      this.materials.push(mat);
-    }
-
-    // armatura di metallo (Metal Skin): un guscio metallico appena più grande dell'abito
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ae, metalness: 1, roughness: 0.28, transparent: true, opacity: 0.92 });
+    // armatura di metallo (Metal Skin): un guscio metallico appena più grande del corpo
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0xa8b0bc, metalness: 1, roughness: 0.25, transparent: true, opacity: 0.9 });
     armorMat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.018;');
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.022;');
     };
     armorMat.customProgramCacheKey = () => 'armor';
+    this.armorMat = armorMat;
     this.materials.push(armorMat);
-    for (const mesh of outfitMeshes) {
-      if (!/Body$|Arms$|Legs$|Hood/.test(mesh.name)) continue;
+    for (const mesh of meshes) {
       const a = new THREE.SkinnedMesh(mesh.geometry, armorMat);
       a.bind(mesh.skeleton, mesh.bindMatrix);
       a.frustumCulled = false;
@@ -308,22 +205,21 @@ export class AnimatedHero {
       this.armor.push(a);
     }
 
-    // dimensioni reali: l'altezza dipende da elemento e corpo
+    // dimensioni reali: ogni eroe ha la sua altezza
     model.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(model, true);
     const h = Math.max(1, box.max.y - box.min.y);
     const s = st.height / h;
-    this.decorate(kind);
     if (kind === 'earth') {
-      this.heldRock = new THREE.Mesh(rockGeometry(0.3, 5), this.std({ color: 0x8a7458, roughness: 0.95, flatShading: true }));
+      this.heldRock = new THREE.Mesh(rockGeometry(0.3, 5), this.std({ color: 0x9a7a52, roughness: 0.9, flatShading: true }));
       this.heldRock.castShadow = true;
       this.heldRock.visible = false;
       this.root.add(this.heldRock);
     }
-    model.scale.set(s * st.width, s, s * st.width);
+    model.scale.setScalar(s);
+    model.position.y = -1 - box.min.y * s;
     // pivot ai fianchi
     this.pivot.position.y = 1;
-    model.position.y = -1;
     this.pivot.add(model);
     this.root.add(this.pivot);
 
@@ -379,109 +275,10 @@ export class AnimatedHero {
     return this.bone(name)?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(0, 1, 0);
   }
 
-  /** aggancia un oggetto a un osso, posizionandolo rispetto all'osso nella posa di partenza */
-  private attach(boneName: string, obj: THREE.Object3D, offset = new THREE.Vector3()) {
-    const b = this.bone(boneName);
-    obj.position.copy(this.at(boneName)).add(offset);
-    this.model.add(obj);
-    if (b) b.attach(obj);
-    obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-    return obj;
-  }
-
   private std(params: THREE.MeshStandardMaterialParameters) {
     const m = new THREE.MeshStandardMaterial(params);
     this.materials.push(m);
     return m;
-  }
-
-  /**
-   * Accessorio solido fatto del proprio elemento (nessuna particella).
-   * La posa di partenza è a T: le braccia sono distese lungo l'asse X.
-   */
-  private decorate(kind: HeroKind) {
-    const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const sides = [['l', 1], ['r', -1]] as const;
-    switch (kind) {
-      case 'earth': {
-        // spallacci e ginocchiere di roccia, nocche di pietra
-        const rock = this.std({ color: 0x80766a, roughness: 0.95, flatShading: true });
-        const moss = this.std({ color: 0x4f6a2e, roughness: 1, flatShading: true });
-        sides.forEach(([s, x], i) => {
-          const pad = new THREE.Mesh(rockGeometry(0.11, i * 3 + 1), rock);
-          pad.scale.set(1.25, 0.75, 1.15);
-          this.attach(`upperarm_${s}`, pad, V(x * 0.03, 0.08, 0));
-          const moss1 = new THREE.Mesh(rockGeometry(0.05, i + 7, 0), moss);
-          moss1.scale.set(1.4, 0.4, 1.2);
-          this.attach(`upperarm_${s}`, moss1, V(x * 0.02, 0.15, 0));
-          const knuck = new THREE.Mesh(rockGeometry(0.045, i * 5 + 2), rock);
-          knuck.scale.set(1.3, 0.8, 1.1);
-          this.attach(`hand_${s}`, knuck, V(x * 0.06, 0.03, 0));
-          const knee = new THREE.Mesh(rockGeometry(0.06, i * 2 + 4), rock);
-          knee.scale.set(1, 1.2, 0.7);
-          this.attach(`calf_${s}`, knee, V(0, 0.02, 0.07));
-        });
-        break;
-      }
-      case 'fire': {
-        // bracciali e spallaccio di ossidiana con crepe di brace che pulsano piano
-        const obs = this.std({ color: 0x1a1414, roughness: 0.22, metalness: 0.2, flatShading: true, emissive: 0xff4a10, emissiveIntensity: 0 });
-        obs.onBeforeCompile = (sh) => {
-          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
-          sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vP;')
-            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-              float k = abs(sin(vP.x * 90.0 + sin(vP.y * 70.0) * 2.0) * sin(vP.z * 80.0 + vP.y * 40.0));
-              totalEmissiveRadiance = vec3(1.0, 0.32, 0.06) * (1.0 - smoothstep(0.0, 0.12, k)) * 1.6;`);
-        };
-        sides.forEach(([s, x], i) => {
-          const br = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.17, 7), obs);
-          br.rotation.z = Math.PI / 2;
-          this.attach(`lowerarm_${s}`, br, V(x * 0.13, 0, 0));
-          if (s === 'l') {
-            const pad = new THREE.Mesh(rockGeometry(0.11, 11 + i), obs);
-            pad.scale.set(1.3, 0.7, 1.15);
-            this.attach('upperarm_l', pad, V(0.03, 0.08, 0));
-          }
-        });
-        break;
-      }
-      case 'air': {
-        // sciarpa lunga e leggera che il vento tira indietro
-        const silk = this.std({ color: 0xdff2fb, roughness: 0.6, side: THREE.DoubleSide });
-        for (const [x, len] of [[0.05, 0.75], [-0.04, 0.6]] as const) {
-          const g = new THREE.PlaneGeometry(0.11, len, 1, 8).translate(0, -len / 2, 0);
-          const p = g.getAttribute('position');
-          for (let i = 0; i < p.count; i++) { const y = -p.getY(i); p.setZ(i, -y * y * 0.6); }
-          g.computeVertexNormals();
-          const scarf = new THREE.Mesh(g, silk);
-          this.attach('spine_03', scarf, V(x, 0.2, -0.13));
-          this.sways.push({ o: scarf, base: scarf.rotation.clone(), amt: 0.12 });
-        }
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 20), silk);
-        ring.rotation.x = Math.PI / 2;
-        this.attach('neck_01', ring, V(0, -0.02, 0.0));
-        break;
-      }
-      case 'water': {
-        // cristalli di ghiaccio sulle spalle e bracciali di madreperla
-        const ice = this.std({ color: 0xbfeeff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.85, flatShading: true });
-        const pearl = this.std({ color: 0xe8f2f4, roughness: 0.25, metalness: 0.3 });
-        sides.forEach(([s, x], i) => {
-          for (let k = 0; k < 3; k++) {
-            const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), ice);
-            c.scale.set(1, 2.6 - k * 0.5, 1);
-            c.rotation.z = -x * (0.3 + k * 0.35);
-            this.attach(`upperarm_${s}`, c, V(x * (0.02 + k * 0.04), 0.13 - k * 0.015, -0.02 + k * 0.02));
-          }
-          const b = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 20), pearl);
-          b.rotation.y = Math.PI / 2;
-          this.attach(`lowerarm_${s}`, b, V(x * 0.2, 0, 0));
-          void i;
-        });
-        break;
-      }
-    }
   }
 
   private fade(cur: THREE.AnimationAction | undefined, next: THREE.AnimationAction, fade: number, once: boolean) {
@@ -500,6 +297,8 @@ export class AnimatedHero {
     const a = this.legsActs.get(name);
     if (!a || (name === this.legsName && !once)) return;
     this.fade(this.curLegs, a, fade, once);
+    // scatti: si parte già dalla posa in slancio
+    if (name in DASH_FROM) a.time = DASH_FROM[name];
     this.curLegs = a;
     this.legsName = name;
   }
@@ -514,7 +313,7 @@ export class AnimatedHero {
   }
 
   playOnce(kind: Once) {
-    const clip = { shoot: 'Spell_Simple_Shoot', cast: 'Spell_Simple_Shoot', hit: 'Hit_Chest', cheer: 'Dance_Loop' }[kind];
+    const clip = { shoot: 'Spell_Simple_Shoot', cast: 'Spell_Simple_Shoot', hit: Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Knockback', cheer: 'Yes' }[kind];
     const a = this.upperActs.get(clip);
     if (!a) return;
     if (kind === 'hit' && this.upperOnceT > 0) return; // non interrompe un'abilità
@@ -540,12 +339,14 @@ export class AnimatedHero {
     }
     if (spec.full && !this.wasDead) {
       this.playFull(clip, spec.len, spec.scale);
+      if (spec.from) { if (this.curLegs) this.curLegs.time = spec.from; if (this.curUpper) this.curUpper.time = spec.from; }
       this.upperOnceT = spec.len;
       return;
     }
     const a = this.upperActs.get(clip);
     if (!a) return this.playOnce('cast');
     this.setUpper(clip, 0.06, true);
+    if (spec.from) a.time = spec.from;
     a.setEffectiveTimeScale(spec.scale);
     this.upperOnceT = spec.len;
   }
@@ -559,6 +360,24 @@ export class AnimatedHero {
     this.curLegs?.setEffectiveTimeScale(scale);
     this.curUpper?.setEffectiveTimeScale(scale);
     this.fullOnceT = len;
+  }
+
+  /** lampo bianco quando l'eroe viene colpito */
+  flash(power = 1) {
+    this.flashT = Math.max(this.flashT, 0.14 * power);
+  }
+
+  private updateFlash(dt: number) {
+    if (this.flashT <= 0 && !this.flashing) return;
+    this.flashT = Math.max(0, this.flashT - dt);
+    const k = Math.min(1, this.flashT / 0.14);
+    this.flashing = k > 0;
+    for (const m of this.materials) {
+      const sm = m as THREE.MeshStandardMaterial;
+      if (!sm.emissive || sm === this.armorMat) continue;
+      if (sm.userData.baseEmissive === undefined) sm.userData.baseEmissive = sm.emissive.getHex();
+      sm.emissive.setHex(sm.userData.baseEmissive).lerp(FLASH_COLOR, k);
+          }
   }
 
   setGhost(on: boolean) {
@@ -748,7 +567,7 @@ export class AnimatedHero {
     // inclinazione durante gli scatti, nella direzione del movimento
     const leaning = /[rbsm]/.test(this.status);
     const len = Math.hypot(fwd, side) || 1;
-    const tx = leaning ? (fwd / len) * (this.status.includes('m') ? 0.9 : 0.45) : 0;
+    const tx = leaning ? (fwd / len) * (this.status.includes('m') ? 0.9 : /[rs]/.test(this.status) ? 0.12 : 0.45) : 0;
     const tz = leaning ? (-side / len) * 0.45 : 0;
     this.lean.x += (tx - this.lean.x) * Math.min(1, dt * 12);
     this.lean.y += (tz - this.lean.y) * Math.min(1, dt * 12);
@@ -758,7 +577,9 @@ export class AnimatedHero {
     if (this.fullOnceT <= 0) {
       let legs = 'Idle_Loop';
       let scale = 1;
-      if (this.status.includes('s')) legs = 'Idle_Loop';
+      if (this.status.includes('s')) legs = 'Shield_Dash';
+      else if (this.status.includes('r')) legs = 'Sword_Dash';
+      else if (this.status.includes('b')) legs = 'NinjaJump_Idle_Loop';
       else if (leaning) legs = 'Jump_Loop';
       else if (!grounded) legs = 'Jump_Loop';
       else if (speed > 0.6) {
@@ -800,14 +621,10 @@ export class AnimatedHero {
     this.pivot.rotation.x += this.lean.x;
     this.pivot.rotation.z = this.lean.y;
 
-    // stoffa leggera mossa dal movimento
-    const wind = Math.min(1, speed / 7);
-    for (const s of this.sways) {
-      s.o.rotation.x = s.base.x - wind * 0.5 + Math.sin(this.t * 2.2 + s.o.id) * s.amt;
-    }
     this.whirl.rotation.y += dt * 5;
     this.statusFx(dt);
     this.updateHeldRock(dt);
+    this.updateFlash(dt);
   }
 
   /** il masso segue la mano destra dalla presa fino al lancio */

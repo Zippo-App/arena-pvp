@@ -89,6 +89,7 @@ export class RemotePlayer {
 
   receive(s: PlayerState) {
     if (s.c !== this.heroIndex && HEROES[s.c]) this.setHero(s.c);
+    if (this.state && s.hp < this.state.hp && !s.dead) this.model.flash(Math.min(1.5, 0.6 + (this.state.hp - s.hp) / 80));
     this.state = s;
     this.snaps.push({ t: performance.now(), p: new THREE.Vector3(...s.p), y: s.y, pi: s.pi });
     if (this.snaps.length > 20) this.snaps.shift();

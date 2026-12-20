@@ -66,7 +66,7 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
-Personaggi, tutti di [Quaternius](https://quaternius.com) con licenza CC0: abiti con cappuccio della raccolta **Modular Character Outfits - Fantasy** (Ranger), volti dei **Universal Base Characters** e animazioni della **Universal Animation Library** 1 e 2. I file sono stati alleggeriti e si trovano in `public/models/` (`MaleOutfit.glb`, `FemaleOutfit.glb`, `Male.glb`, `Female.glb`, `Anims.glb`, `Anims2.glb`). Ogni eroe ha i colori di stoffa, cuoio e metallo del proprio elemento e un accessorio solido (roccia, ossidiana, seta, ghiaccio, rame, maschera d'ombra), definiti in `src/models.ts`. Sul modello di base non ci sono effetti particellari.
+Eroi (Oren, Ignis, Bree, Koralia): modelli in stile dipinto a mano forniti dal proprietario del progetto, alleggeriti (da ~50 MB a ~1 MB) e con scheletro aggiunto automaticamente; si trovano in `public/models/heroes/`. Lo scheletro è quello dei **Universal Base Characters** e le animazioni sono della **Universal Animation Library** 1 e 2 di [Quaternius](https://quaternius.com) (CC0), in `public/models/Anims.glb` e `Anims2.glb`. L'animazione di ogni abilità è definita in `src/models.ts`.
 
 ## Tecnologie
 

@@ -6,6 +6,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { ThirdPersonCamera } from './camera';
 import { Input } from './input';
 import { Player } from './player';
@@ -29,11 +30,11 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // resa dei colori cinematografica: luci forti senza bruciare i bianchi
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.9;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PALETTE.sky);
-scene.fog = new THREE.Fog(PALETTE.sky, 45, 110);
+scene.fog = new THREE.Fog(PALETTE.sky, 55, 170);
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 300);
 
@@ -46,8 +47,8 @@ const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 30
 }
 
 // Luce del giorno: cielo azzurro, rimbalzo caldo dal terreno, sole del pomeriggio
-scene.add(new THREE.HemisphereLight(0xcfe2ff, 0x8a7458, 0.8));
-const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
+scene.add(new THREE.HemisphereLight(0xc8e4ff, 0xa08050, 1.05));
+const sun = new THREE.DirectionalLight(0xffe6c0, 2.7);
 sun.position.set(18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -63,9 +64,29 @@ scene.add(birds.group);
 // Bagliore (bloom) leggero sugli elementi luminosi: occhi, cristalli, fiamme
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 0.92);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 1.2);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// Color grading in stile illustrato: colori più saturi, ombre leggermente fredde,
+// luci calde, un po' di contrasto e una vignettatura morbida ai bordi
+const grading = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.18 }, uContrast: { value: 1.06 }, uVig: { value: 0.32 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uSat, uContrast, uVig; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(l), c, uSat);
+      c = (c - 0.5) * uContrast + 0.5;
+      // ombre verso il blu-viola, luci verso l'oro
+      c += mix(vec3(-0.012, 0.0, 0.03), vec3(0.03, 0.012, -0.025), smoothstep(0.15, 0.85, l));
+      vec2 d = vUv - 0.5;
+      c *= 1.0 - uVig * smoothstep(0.35, 0.85, length(d * vec2(1.25, 1.0)));
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+});
+composer.addPass(grading);
 
 const arena = buildArena();
 setGround(arena.solids.slice());
@@ -645,6 +666,9 @@ function setupNet(n: Net) {
     if (teamOf(from) === myTeam()) return; // niente fuoco amico
     const killed = player.takeDamage(h.dmg, h.kb, h.slow);
     hud.hurt();
+    // colpo subito: scossa proporzionale al danno e lampo sul proprio eroe
+    fx.shake(Math.min(0.55, 0.12 + h.dmg / 220));
+    player.model.flash(1);
     hud.setHp(player.hp, player.maxHp);
     if (killed) {
       deaths++;
@@ -1201,8 +1225,10 @@ function frame(time?: number) {
     shots.update(dt, arena.solids, targets, (e) => {
       if (e.remoteId) net?.sendHit(e.remoteId, { dmg: e.damage, slow: e.slow });
       player.ult = Math.min(1, player.ult + e.damage / ULT_DAMAGE);
-      hud.hit(e.kill);
+      hud.hit(e.kill, e.head);
       hud.damageNumber(e.point, camera, e.damage, e.head);
+      if (e.remoteId) remotes.get(e.remoteId)?.model.flash(e.head ? 1.5 : 1);
+      if (e.kill || e.head) fx.shake(e.kill ? 0.3 : 0.12);
     }, player.hitbox);
     for (const d of dummies) d.update(dt, camera);
 

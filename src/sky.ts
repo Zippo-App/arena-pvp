@@ -8,9 +8,9 @@ export function makeSky() {
     depthWrite: false,
     fog: false,
     uniforms: {
-      top: { value: new THREE.Color(0x4f86cc) },
-      mid: { value: new THREE.Color(0xcdd8e0) },
-      bottom: { value: new THREE.Color(0xa89c88) },
+      top: { value: new THREE.Color(0x2f7fe0) },
+      mid: { value: new THREE.Color(0xc4e6f6) },
+      bottom: { value: new THREE.Color(0x9fb8c8) },
     },
     vertexShader: `varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
@@ -27,6 +27,7 @@ export function makeSky() {
   });
   const sky = new THREE.Mesh(geo, mat);
   sky.renderOrder = -1;
+  sky.add(makeClouds());
   return sky;
 }
 
@@ -65,4 +66,36 @@ export class Birds {
       b.wingR.rotation.z = -flap;
     }
   }
+}
+
+/** nuvole morbide dipinte (sprite piatti) sparse nel cielo */
+function makeClouds() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d')!;
+  let x = 777;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 14; i++) {
+    const cx = 50 + rnd() * 156, cy = 60 + rnd() * 30, r = 22 + rnd() * 26;
+    const gr = g.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.6, 'rgba(250,246,240,0.9)');
+    gr.addColorStop(1, 'rgba(220,230,245,0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const group = new THREE.Group();
+  const mat = new THREE.SpriteMaterial({ map: tex, fog: false, depthWrite: false, transparent: true, opacity: 0.95 });
+  for (let i = 0; i < 16; i++) {
+    const s = new THREE.Sprite(mat);
+    const a = (i / 16) * Math.PI * 2 + rnd() * 0.3;
+    const d = 150 + rnd() * 60;
+    s.position.set(Math.cos(a) * d, 35 + rnd() * 50, Math.sin(a) * d);
+    const w = 50 + rnd() * 50;
+    s.scale.set(w, w * 0.45, 1);
+    group.add(s);
+  }
+  return group;
 }

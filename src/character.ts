@@ -205,6 +205,7 @@ export class HeroModel {
   /** il modello semplice non ha animazioni brevi */
   playOnce(_kind: 'shoot' | 'cast' | 'hit' | 'cheer') {}
   playAbility(_kind: string) {}
+  flash(_power = 1) {}
   setStatus(flags: string) { this.root.visible = !/d/.test(flags); }
   /** centro della testa nel mondo (per i colpi alla testa) */
   headPos(out: THREE.Vector3) { return this.headMesh.getWorldPosition(out); }

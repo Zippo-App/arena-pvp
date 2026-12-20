@@ -50,18 +50,18 @@ void main() {
 }`;
 
 const FRAG: Record<PoolKind, string> = {
-  // bagliore: centro quasi bianco, bordi sfumati (si somma alla luce → bloom)
+  // bagliore in stile illustrato: nucleo chiaro netto, alone saturo del colore dell'elemento
   glow: /* glsl */ `
 varying vec3 vColor;
 varying float vAlpha;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  float a = pow(1.0 - d, 1.6);
-  vec3 c = mix(vColor, vec3(1.0), pow(1.0 - d, 6.0) * 0.5);
-  gl_FragColor = vec4(c, a * vAlpha * 0.7);
+  float a = pow(1.0 - d, 1.3);
+  vec3 c = mix(vColor * 1.15, vec3(1.0, 0.98, 0.92), smoothstep(0.45, 0.25, d) * 0.65);
+  gl_FragColor = vec4(c, a * vAlpha * 0.75);
 }`,
-  // fumo e polvere: morbido, non luminoso
+  // fumo e polvere come nuvolette dipinte: due toni netti (luce in alto a sinistra), bordo morbido
   smoke: /* glsl */ `
 varying vec3 vColor;
 varying float vAlpha;
@@ -69,9 +69,10 @@ void main() {
   vec2 q = gl_PointCoord - 0.5;
   float d = length(q) * 2.0;
   if (d > 1.0) discard;
-  float a = smoothstep(1.0, 0.25, d);
-  float shade = 1.0 - 0.25 * smoothstep(-0.2, 0.5, q.x + q.y);
-  gl_FragColor = vec4(vColor * shade, a * vAlpha * 0.8);
+  float a = smoothstep(1.0, 0.7, d);
+  float lit = smoothstep(0.05, -0.05, q.x + q.y - 0.1);
+  vec3 c = mix(vColor * vec3(0.78, 0.8, 0.9), vColor * 1.08, lit);
+  gl_FragColor = vec4(c, a * vAlpha * 0.85);
 }`,
   // sassolini e gocce: disco pieno con contorno scuro, stile cartone
   solid: /* glsl */ `

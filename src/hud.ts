@@ -4,6 +4,7 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export class Hud {
   private hitmarker = $('hitmarker');
+  private crosshair = $('crosshair');
   private hpFill = $('hp-fill');
   private hpText = $('hp-text');
   private slots: { cd: HTMLElement; el: HTMLElement }[] = [];
@@ -104,10 +105,18 @@ export class Hud {
     });
   }
 
-  hit(kill: boolean) {
-    this.hitmarker.classList.add('show');
-    this.hitmarker.style.filter = kill ? 'hue-rotate(-20deg) brightness(1.4)' : '';
-    this.hitTimer = 0.08;
+  /** conferma del colpo: segno sul mirino (rosso alla testa, oro per l'eliminazione) che "scatta" */
+  hit(kill: boolean, head = false) {
+    const m = this.hitmarker;
+    m.classList.remove('pop', 'head', 'kill');
+    void m.offsetWidth; // riavvia l'animazione
+    m.classList.add('show', 'pop');
+    if (head) m.classList.add('head');
+    if (kill) m.classList.add('kill');
+    this.hitTimer = kill ? 0.3 : 0.12;
+    this.crosshair.classList.remove('kick');
+    void this.crosshair.offsetWidth;
+    this.crosshair.classList.add('kick');
   }
 
   /** head = colpo alla testa (numero più grande e rosso) */

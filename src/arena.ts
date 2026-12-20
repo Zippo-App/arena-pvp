@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { part, toon, brushTexture } from './toon';
 
-// Palette ispirata alla reference: pietra calda, legno rossiccio, blu polvere, accenti teal
+// Palette dipinta a mano, come gli eroi: pietra color crema calda, legno rossiccio,
+// erba e muschio saturi, cielo azzurro intenso
 export const PALETTE = {
-  sand: 0xc9b48f,
-  stone: 0xb8aa92,
-  stoneDark: 0x8c7e6c,
-  wood: 0x7a5236,
-  woodDark: 0x4a3020,
-  cloth: 0x3f5f8a,
-  teal: 0x3fd6b0,
-  sky: 0xcdd8e0,
+  sand: 0xe0c48e,
+  stone: 0xe2cfa6,
+  stoneDark: 0xb0946c,
+  wood: 0x9a5a32,
+  woodDark: 0x5a3220,
+  cloth: 0x3f6fae,
+  teal: 0x3fe0c0,
+  sky: 0xb8def4,
+  grass: 0x6fae3c,
 };
 
 /**
@@ -21,7 +23,7 @@ const stoneCache = new Map<number, THREE.MeshStandardMaterial>();
 function stoneMat(color: number, scale = 0.35) {
   const key = color * 10 + scale;
   if (stoneCache.has(key)) return stoneCache.get(key)!;
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, map: brushTexture });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.95, map: brushTexture });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uScale = { value: scale };
     sh.vertexShader = sh.vertexShader
@@ -37,7 +39,13 @@ function stoneMat(color: number, scale = 0.35) {
         float row = floor(vWP.y / 0.8);
         float u = (bw.x > bw.z ? vWP.z : vWP.x) + mod(row, 2.0) * 0.6;
         float mortar = max(1.0 - smoothstep(0.0, 0.035, abs(fract(vWP.y / 0.8) - 0.0) * 0.8), 1.0 - smoothstep(0.0, 0.035, abs(fract(u / 1.2) - 0.0) * 1.2));
-        diffuseColor.rgb *= 1.0 - mortar * 0.35 * (1.0 - bw.y);`);
+        diffuseColor.rgb *= 1.0 - mortar * 0.3 * (1.0 - bw.y);
+        // pittura a mano: base più scura e fredda con un velo di muschio, sommità calda e chiara
+        float hgt = smoothstep(0.0, 4.0, vWP.y);
+        float moss = (1.0 - smoothstep(0.0, 0.7, vWP.y)) * smoothstep(0.35, 0.75, tx.g) * (1.0 - bw.y);
+        diffuseColor.rgb *= mix(vec3(0.74, 0.76, 0.86), vec3(1.07, 1.03, 0.95), hgt);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.5, 0.16), moss * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.04, 0.92), bw.y);`);
   };
   m.customProgramCacheKey = () => 'stone';
   stoneCache.set(key, m);
@@ -83,7 +91,7 @@ function floorTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#6a5a48';
+  g.fillStyle = '#5e7a34';
   g.fillRect(0, 0, size, size);
   let seed = 4242;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -92,16 +100,25 @@ function floorTexture() {
     let x = -rnd() * 120;
     while (x < size) {
       const w = 110 + rnd() * 140;
-      const v = 0.82 + rnd() * 0.2;
-      const R = Math.round(176 * v), G = Math.round(158 * v), B = Math.round(128 * v);
+      const v = 0.74 + rnd() * 0.16;
+      // lastre di tonalità diverse: crema, ocra, rosata
+      const tint = [[232, 206, 160], [222, 184, 128], [226, 190, 160], [214, 200, 168]][Math.floor(rnd() * 4)];
+      const R = Math.round(tint[0] * v), G = Math.round(tint[1] * v), B = Math.round(tint[2] * v);
       g.fillStyle = `rgb(${R},${G},${B})`;
       const gap = 3;
       g.beginPath();
       g.roundRect(x + gap, r * rowH + gap, w - gap * 2, rowH - gap * 2, 10);
       g.fill();
       // bordo consumato più scuro
-      g.strokeStyle = 'rgba(60,45,30,0.25)';
-      g.lineWidth = 6;
+      g.strokeStyle = 'rgba(120,70,40,0.3)';
+      g.lineWidth = 8;
+      g.stroke();
+      // luce dipinta sul bordo in alto
+      g.strokeStyle = 'rgba(255,245,220,0.35)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(x + 12, r * rowH + 8);
+      g.lineTo(x + w - 12, r * rowH + 8);
       g.stroke();
       x += w;
     }
@@ -133,7 +150,7 @@ export function buildArena(): Arena {
   const SIZE = 36;
 
   const ft = floorTexture();
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 2, SIZE * 2), new THREE.MeshStandardMaterial({ map: ft.map, bumpMap: ft.bump, bumpScale: 1.5, roughness: 0.95 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 2, SIZE * 2), new THREE.MeshStandardMaterial({ map: ft.map, bumpMap: ft.bump, bumpScale: 1.2, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   group.add(floor);
@@ -273,12 +290,13 @@ function decorate(group: THREE.Group, SIZE: number) {
   const rnd = (() => { let x = 12345; return () => ((x = (x * 16807) % 2147483647) / 2147483647); })();
 
   // stendardi sulle mura interne, alternando i colori delle due "squadre"
-  const texA = bannerTexture('#6f8fae', '#f4ead8');
-  const texB = bannerTexture('#a8553c', '#f4ead8');
+  // un colore per elemento: terra, fuoco, aria, acqua
+  const texs = ['#5f8a2e', '#c8401e', '#7fc8d8', '#2f6fc0'].map((c) => bannerTexture(c, '#fbf0d8'));
+  let bi = 0;
   const geo = new THREE.PlaneGeometry(2, 4);
   for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
     for (const off of [-20, 20]) {
-      const tex = nz > 0 || nx > 0 ? texA : texB;
+      const tex = texs[bi++ % texs.length];
       const m = new THREE.Mesh(geo, toon(0xffffff, { map: tex, side: THREE.DoubleSide }, 0));
       const wall = SIZE - 1.05;
       m.position.set(nx !== 0 ? -nx * wall : off, 4.4, nz !== 0 ? -nz * wall : off);
@@ -304,9 +322,9 @@ function decorate(group: THREE.Group, SIZE: number) {
     g0.computeVertexNormals();
     return g0;
   })();
-  const grassMat = toon(0x5a7034, { roughness: 1, side: THREE.DoubleSide });
+  const grassMat = toon(PALETTE.grass, { roughness: 1, side: THREE.DoubleSide });
   const grassGeo = new THREE.ConeGeometry(0.05, 0.6, 3);
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 140; i++) {
     const side = Math.floor(rnd() * 4);
     const along = (rnd() * 2 - 1) * (SIZE - 3);
     const inset = SIZE - 1.6 - rnd() * 2.5;
@@ -355,7 +373,7 @@ function decorate(group: THREE.Group, SIZE: number) {
   group.add(runes);
 
   // montagne lontane, sfumate dalla nebbia
-  const mountMat = new THREE.MeshStandardMaterial({ color: 0x8a8272, roughness: 1, flatShading: true });
+  const mountMat = new THREE.MeshStandardMaterial({ color: 0x7f9cc0, roughness: 1, flatShading: true });
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + rnd() * 0.2;
     const d = 95 + rnd() * 40;
@@ -376,5 +394,41 @@ function decorate(group: THREE.Group, SIZE: number) {
     m.position.set(Math.cos(a) * d, h / 2 - 2, Math.sin(a) * d);
     m.rotation.y = rnd() * 3;
     group.add(m);
+  }
+
+  // alberi dalle chiome tonde e dipinte, fuori dalle mura (si vedono sopra le merlature)
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6a4026, roughness: 1 });
+  const leafMats = [0x5f9e34, 0x78b83e, 0x4e8a3a, 0x8cc04a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
+  const blob = new THREE.IcosahedronGeometry(1, 1);
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + rnd() * 0.15;
+    const d = SIZE + 6 + rnd() * 14;
+    const tree = new THREE.Group();
+    const h = 6 + rnd() * 5;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, h, 7), trunkMat);
+    trunk.position.y = h / 2;
+    tree.add(trunk);
+    for (let k = 0; k < 5; k++) {
+      const leaf = new THREE.Mesh(blob, leafMats[Math.floor(rnd() * leafMats.length)]);
+      const r = 2 + rnd() * 1.8;
+      leaf.scale.set(r, r * 0.85, r);
+      leaf.position.set((rnd() - 0.5) * 3.5, h + (rnd() - 0.2) * 2.5, (rnd() - 0.5) * 3.5);
+      leaf.castShadow = true;
+      tree.add(leaf);
+    }
+    tree.position.set(Math.cos(a) * d * 1.02, 0, Math.sin(a) * d * 1.02);
+    group.add(tree);
+  }
+
+  // fiorellini colorati tra l'erba
+  const flowerGeo = new THREE.SphereGeometry(0.07, 6, 4);
+  const flowerMats = [0xffe36a, 0xff8fb8, 0xffffff, 0x9fd0ff].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, emissive: c, emissiveIntensity: 0.12 }));
+  for (let i = 0; i < 90; i++) {
+    const side = Math.floor(rnd() * 4);
+    const along = (rnd() * 2 - 1) * (SIZE - 3);
+    const inset = SIZE - 1.5 - rnd() * 3;
+    const f = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
+    f.position.set(side < 2 ? along : side === 2 ? inset : -inset, 0.12 + rnd() * 0.25, side < 2 ? (side === 0 ? inset : -inset) : along);
+    group.add(f);
   }
 }
