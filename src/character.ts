@@ -11,6 +11,8 @@ export interface HeroLook {
   accent: number;
   glow: number;
   hair: number;
+  /** corpo maschile o femminile */
+  sex: 'm' | 'f';
 }
 
 /**
@@ -239,6 +241,10 @@ export class HeroModel {
   /** il modello semplice non ha animazioni brevi */
   playOnce(_kind: 'shoot' | 'cast' | 'hit' | 'cheer') {}
   playAbility(_kind: string) {}
+  setHighlight(_on: boolean) {}
+  setStatus(flags: string) { this.root.visible = !/[dv]/.test(flags); }
+  get muzzleL() { return this.muzzle; }
+  get activeHand() { return this.muzzle; }
 
   /** speed: velocità orizzontale, grounded: a terra, aiming: tiene il braccio puntato in avanti */
   animate(dt: number, speed: number, grounded: boolean, aiming: number, pitch: number, _fwd = 0, _side = 0, dead = false) {

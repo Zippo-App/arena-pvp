@@ -14,8 +14,7 @@ export interface PlayerState {
   g: number; // 1 se è a terra
   dead: number; // 1 se è morto
   m: number; // numero dello scontro
-  ar: number; // 1 se ha la pelle di pietra attiva
-  iv: number; // 1 se è invisibile (velo d'ombra)
+  fl: string; // stati visibili (armatura, scatti, aure…): vedi AnimatedHero.setStatus
   k: number; // uccisioni
   d: number; // morti
 }

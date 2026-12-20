@@ -25,9 +25,9 @@ export class Input {
     addEventListener('mousedown', (e) => {
       if (!this.locked) return;
       if (e.button === 0) { this.fire = true; this.firePressed = true; }
-      if (e.button === 2) this.pressed.add('Mouse2');
+      if (e.button === 2) { this.pressed.add('Mouse2'); this.keys.add('Mouse2'); }
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; if (e.button === 2) this.keys.delete('Mouse2'); });
     addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;

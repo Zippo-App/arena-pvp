@@ -240,6 +240,28 @@ export class Effects {
     }
   }
 
+  private decals: { m: THREE.Mesh; t: number; life: number }[] = [];
+  private decalGeo = new THREE.CircleGeometry(1, 20);
+  private nextDecal = 0;
+
+  /** macchia piatta sul terreno che svanisce (ghiaccio, bruciature) */
+  decal(p: THREE.Vector3, color: number, size: number, life: number) {
+    if (this.decals.length < 80) {
+      const m = new THREE.Mesh(this.decalGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      m.rotation.x = -Math.PI / 2;
+      this.scene.add(m);
+      this.decals.push({ m, t: 0, life: 0 });
+    }
+    const d = this.decals[this.nextDecal];
+    this.nextDecal = (this.nextDecal + 1) % 80;
+    if (!d) return;
+    d.m.position.copy(p);
+    d.m.scale.setScalar(size);
+    (d.m.material as THREE.MeshBasicMaterial).color.setHex(color);
+    d.t = 0; d.life = life;
+    d.m.visible = true;
+  }
+
   /** altezza in pixel della tela, per dare la giusta grandezza alle particelle */
   setViewport(heightPx: number) { this.halfH = heightPx / 2; }
 
@@ -250,10 +272,11 @@ export class Effects {
     const slot = this.lights.reduce((a, b) => (a.t / a.dur < b.t / b.dur ? b : a));
     slot.l.position.copy(p);
     slot.l.color.setHex(color);
-    slot.t = 0; slot.dur = dur; slot.peak = intensity;
-    slot.l.intensity = intensity;
+    // la luce resta morbida: le esplosioni non devono accecare
+    slot.t = 0; slot.dur = dur; slot.peak = intensity * 0.45;
+    slot.l.intensity = slot.peak;
     // e un grosso bagliore nel punto
-    this.emit({ pool: 'glow', count: 1, pos: p, life: [dur * 0.6, dur * 0.6], size: [Math.sqrt(intensity) * 0.4, Math.sqrt(intensity) * 0.4], grow: 1.4, color, alpha: 0.35 });
+    this.emit({ pool: 'glow', count: 1, pos: p, life: [dur * 0.6, dur * 0.6], size: [Math.sqrt(intensity) * 0.35, Math.sqrt(intensity) * 0.35], grow: 1.3, color, alpha: 0.25 });
   }
 
   /** scossa della telecamera, più debole se lontana */
@@ -267,7 +290,7 @@ export class Effects {
     const c = new THREE.Color(color);
     const lum = 0.3 * c.r + 0.6 * c.g + 0.1 * c.b;
     if (lum < 0.12) {
-      this.emit({ pool: 'solid', count: Math.ceil(n * 0.7), pos: p, spread: 0.3, speed: [3, 8], up: 0.7, life: [0.5, 0.9], size: [0.18, 0.34], grow: 0.6, color, gravity: 20 });
+      this.emit({ pool: 'solid', count: Math.ceil(n * 0.7), pos: p, spread: 0.3, speed: [3, 8], up: 0.7, life: [0.5, 0.9], size: [0.1, 0.22], grow: 0.6, color, gravity: 20 });
       this.emit({ pool: 'smoke', count: Math.ceil(n * 0.5), pos: p, spread: 0.4, speed: [0.8, 2.5], life: [0.6, 1.1], size: [0.7, 1.1], grow: 2.2, color: 0xc8b08a, color2: 0xe6dcc6, alpha: 0.6, gravity: -0.6, drag: 2.5 });
     } else {
       this.emit({ pool: 'glow', count: n, pos: p, spread: 0.15, speed: [3, 8], up: 0.3, life: [0.25, 0.55], size: [0.18, 0.32], color, gravity: 9, drag: 2 });
@@ -284,8 +307,8 @@ export class Effects {
         this.emit({ pool: 'smoke', count: N(6), pos: p.clone().setY(p.y + 0.3), spread: 0.4 * s, speed: [0.5, 1.5], up: 0.8, life: [0.8, 1.4], size: [0.6 * s, 0.9 * s], grow: 2.4, color: 0x4a3a36, color2: 0x9a908a, alpha: 0.55, gravity: -1.8, drag: 1.5 });
         break;
       case 'earth':
-        this.emit({ pool: 'solid', count: N(12), pos: p, spread: 0.3 * s, speed: [4, 9], up: 0.75, life: [0.6, 1.0], size: [0.22, 0.42], grow: 0.7, color: 0x7a6650, gravity: 22 });
-        this.emit({ pool: 'solid', count: N(5), pos: p, spread: 0.3 * s, speed: [3, 7], up: 0.75, life: [0.5, 0.9], size: [0.15, 0.25], grow: 0.7, color: 0x6c7f5a, gravity: 22 });
+        this.emit({ pool: 'solid', count: N(12), pos: p, spread: 0.3 * s, speed: [4, 9], up: 0.75, life: [0.6, 1.0], size: [0.12, 0.26], grow: 0.7, color: 0x7a6650, gravity: 22 });
+        this.emit({ pool: 'solid', count: N(5), pos: p, spread: 0.3 * s, speed: [3, 7], up: 0.75, life: [0.5, 0.9], size: [0.1, 0.18], grow: 0.7, color: 0x6c7f5a, gravity: 22 });
         this.emit({ pool: 'smoke', count: N(12), pos: p, spread: 0.5 * s, speed: [1.5, 3.5 * s], up: 0.2, life: [0.7, 1.3], size: [0.8 * s, 1.2 * s], grow: 2.4, color: 0xc8b08a, color2: 0xe6dcc6, alpha: 0.6, gravity: -0.4, drag: 3 });
         this.emit({ pool: 'glow', count: N(6), pos: p, speed: [2, 5], up: 0.8, life: [0.3, 0.6], size: [0.15, 0.25], color: 0x9cff6a, gravity: 4, drag: 2 });
         break;
@@ -300,7 +323,7 @@ export class Effects {
         break;
       case 'lightning':
         this.emit({ pool: 'glow', count: N(22), pos: p, speed: [8, 18], life: [0.12, 0.32], size: [0.12, 0.22], grow: 0, color: 0xffffff, color2: 0xffd23a, gravity: 12, drag: 4 });
-        this.emit({ pool: 'glow', count: 1, pos: p, life: [0.12, 0.12], size: [2.2 * s, 2.2 * s], grow: 0.2, color: 0xfff6a0, alpha: 0.9 });
+        this.emit({ pool: 'glow', count: 1, pos: p, life: [0.12, 0.12], size: [1.3 * s, 1.3 * s], grow: 0.2, color: 0xfff6a0, alpha: 0.6 });
         break;
       case 'shadow':
         this.emit({ pool: 'smoke', count: N(14), pos: p, spread: 0.4 * s, speed: [1, 3], life: [0.6, 1.0], size: [0.5 * s, 0.75 * s], grow: 2, color: 0x1a1024, color2: 0x3a2050, alpha: 0.6, gravity: -1, drag: 2 });
@@ -348,6 +371,13 @@ export class Effects {
       s.l.intensity = k >= 1 ? 0 : s.peak * (1 - k) * (1 - k);
     }
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
+    for (const d of this.decals) {
+      if (!d.m.visible) continue;
+      d.t += dt;
+      const k = d.t / d.life;
+      (d.m.material as THREE.MeshBasicMaterial).opacity = 0.75 * Math.min(1, (1 - k) * 3);
+      if (k >= 1) d.m.visible = false;
+    }
   }
 
   /** spostamento casuale da applicare alla telecamera */
@@ -379,7 +409,7 @@ export class Tweens {
 
 /** sfera che si espande e svanisce */
 export function explosion(scene: THREE.Scene, tw: Tweens, fx: Effects, p: THREE.Vector3, radius: number, color: number, el?: Element) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, depthWrite: false }));
   m.position.copy(p);
   scene.add(m);
   if (el) fx.burst(el, p, Math.max(1, radius / 3));
@@ -388,7 +418,7 @@ export function explosion(scene: THREE.Scene, tw: Tweens, fx: Effects, p: THREE.
   fx.shake(0.25 + radius * 0.04, p);
   tw.add(0.4, (k) => {
     m.scale.setScalar(radius * (0.3 + 0.7 * Math.sqrt(k)));
-    (m.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - k);
+    (m.material as THREE.MeshBasicMaterial).opacity = 0.32 * (1 - k);
   }, () => { scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
 }
 

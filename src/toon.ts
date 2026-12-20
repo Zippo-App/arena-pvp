@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Mappa a 3 toni per l'illuminazione "cartoon" (luce, mezzatinta, ombra)
-const gradient = (() => {
+export const gradient = (() => {
   const data = new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 255, 255, 255, 255]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;

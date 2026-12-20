@@ -44,6 +44,10 @@ export class Dummy {
     this.root.position.copy(home);
   }
 
+  /** evidenziato come bersaglio del Back Stab */
+  highlighted = false;
+  setHighlight(on: boolean) { this.highlighted = on; }
+
   /** nell'anteprima i manichini non muoiono mai */
   immortal = false;
 
@@ -69,7 +73,7 @@ export class Dummy {
     }
     const mat = this.body.material as THREE.MeshToonMaterial;
     this.flash -= dt;
-    mat.emissive.setHex(this.flash > 0 ? 0xffffff : 0x000000);
+    mat.emissive.setHex(this.flash > 0 ? 0xffffff : this.highlighted ? 0x8a3aff : 0x000000);
 
     const k = this.hp / this.maxHp;
     this.bar.scale.x = Math.max(k, 0.001);
@@ -82,9 +86,9 @@ export class Dummy {
   }
 }
 
-interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number; owned: boolean; def: ShotDef }
+interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number; age: number; owned: boolean; def: ShotDef; dmg: number; spin: number }
 
-export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean; remoteId?: string }
+export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean; remoteId?: string; slow?: number; blind?: number }
 
 /**
  * Colpi a proiettile. I colpi "nostri" (owned) fanno danno; quelli degli altri
@@ -95,31 +99,84 @@ export class Projectiles {
   private ray = new THREE.Raycaster();
   private geo = new THREE.SphereGeometry(1, 10, 8);
   private rock = new THREE.DodecahedronGeometry(1.1, 0);
+  private crescent = new THREE.TorusGeometry(1, 0.16, 4, 18, Math.PI);
+  private tmp = new THREE.Vector3();
   /** chiamata quando un colpo esplosivo esplode (per tutti, owned indica se è nostro) */
   onExplode: (p: THREE.Vector3, def: ShotDef, owned: boolean) => void = () => {};
 
   constructor(private scene: THREE.Scene, private fx: Effects) {}
 
-  fire(from: THREE.Vector3, to: THREE.Vector3, def: ShotDef, owned = true) {
-    // la roccia è un sasso vero, gli altri sono nuclei luminosi
-    const core = def.el === 'earth' ? 0x8a7458 : new THREE.Color(def.color).lerp(new THREE.Color(0xffffff), 0.55).getHex();
-    const mesh = def.el === 'earth' ? new THREE.Mesh(this.rock, toon(core)) : new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: core }));
-    mesh.scale.setScalar(def.size);
-    if (def.el === 'air') mesh.scale.set(def.size * 0.6, def.size * 0.6, def.size * 2.5);
-    mesh.lookAt(mesh.position.clone().add(to.clone().sub(from)));
+  /** quanti colpi nostri di questo tipo sono ancora in volo */
+  countOwned(def: ShotDef) { return this.list.filter((p) => p.owned && p.def === def).length; }
+
+  /** tilt: inclinazione dei fendenti (per alternare destra e sinistra) */
+  fire(from: THREE.Vector3, to: THREE.Vector3, def: ShotDef, owned = true, dmgMul = 1, tilt = 0) {
+    const dir = to.clone().sub(from).normalize();
+    const light = new THREE.Color(def.color).lerp(new THREE.Color(0xffffff), 0.55).getHex();
+    let mesh: THREE.Mesh;
+    let glowOpacity = 0.4;
+    switch (def.shape) {
+      case 'rock':
+        mesh = new THREE.Mesh(this.rock, toon(0x8a7458));
+        mesh.scale.setScalar(def.size);
+        glowOpacity = 0;
+        break;
+      case 'crescent':
+        mesh = new THREE.Mesh(this.crescent, new THREE.MeshBasicMaterial({ color: light }));
+        mesh.scale.set(def.size * 4, def.size * 4, def.size * 2);
+        glowOpacity = 0;
+        break;
+      case 'bubble':
+        mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.35, depthWrite: false }));
+        mesh.scale.setScalar(def.size);
+        glowOpacity = 0.25;
+        break;
+      case 'streak': case 'bolt':
+        mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: light }));
+        mesh.scale.set(def.size * 0.6, def.size * 0.6, def.size * (def.shape === 'bolt' ? 6 : 3));
+        break;
+      default:
+        mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: light }));
+        mesh.scale.setScalar(def.size);
+    }
     mesh.position.copy(from);
-    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: def.el === 'earth' ? 0 : 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.lookAt(from.clone().add(dir));
+    if (def.shape === 'crescent') mesh.rotateZ(Math.PI / 2 + tilt);
+    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: glowOpacity, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.setScalar(1.9);
+    glow.visible = glowOpacity > 0;
     mesh.add(glow);
+    if (def.shape === 'bubble') {
+      const hl = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      hl.scale.setScalar(0.22);
+      hl.position.set(0.4, 0.4, 0.3);
+      mesh.add(hl);
+    }
     this.scene.add(mesh);
     this.fx.burst(def.el, from, 0.25);
-    this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2.5, owned, def });
+    this.list.push({ mesh, dir, life: def.life ?? 2.5, age: 0, owned, def, dmg: Math.round(def.damage * dmgMul), spin: (Math.random() - 0.5) * 20 });
   }
 
   /** targets: hitbox di manichini e giocatori; ignore: la nostra hitbox (per i nostri colpi) */
   update(dt: number, solids: THREE.Object3D[], targets: THREE.Object3D[], onHit: (e: HitEvent) => void, ignore?: THREE.Object3D) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
+      p.age += dt;
+      // le fiammelle inseguono un po' il bersaglio più vicino davanti a loro
+      if (p.def.homing && p.age < p.def.homing.time) {
+        let best: THREE.Vector3 | null = null, bestD = 30;
+        for (const t of targets) {
+          if (t === ignore && p.owned) continue;
+          const tp = t.getWorldPosition(this.tmp).clone();
+          const d = tp.clone().sub(p.mesh.position);
+          const len = d.length();
+          if (len < bestD && d.normalize().dot(p.dir) > 0.6) { best = tp; bestD = len; }
+        }
+        if (best) {
+          const want = best.sub(p.mesh.position).normalize();
+          p.dir.lerp(want, Math.min(1, p.def.homing.turn * dt)).normalize();
+        }
+      }
       const step = p.def.speed * dt;
       this.ray.set(p.mesh.position, p.dir);
       this.ray.far = step + p.def.size * 0.5;
@@ -129,25 +186,30 @@ export class Projectiles {
         const dummy = hit.object.userData.dummy as Dummy | undefined;
         const remoteId = hit.object.userData.remoteId as string | undefined;
         const s = Math.min(1.6, 0.5 + p.def.size * 2.5);
+        const extra = { slow: p.def.slow, blind: p.def.blind };
         if (p.owned && dummy && dummy.alive) {
-          const kill = dummy.damage(p.def.damage);
-          onHit({ point: hit.point.clone(), damage: p.def.damage, kill });
+          const kill = dummy.damage(p.dmg);
+          onHit({ point: hit.point.clone(), damage: p.dmg, kill, ...extra });
           this.fx.impact(hit.point, 0xfff1b0, 8);
         } else if (p.owned && remoteId) {
-          onHit({ point: hit.point.clone(), damage: p.def.damage, kill: false, remoteId });
+          onHit({ point: hit.point.clone(), damage: p.dmg, kill: false, remoteId, ...extra });
           this.fx.impact(hit.point, 0xfff1b0, 8);
         }
         this.fx.burst(p.def.el, hit.point, s);
-        if (p.def.size >= 0.18) this.fx.flash(hit.point.clone().addScaledVector(p.dir, -0.5), p.def.color, 12 + p.def.size * 30, 0.18);
+        if (p.def.size >= 0.3 && !p.def.aoe) this.fx.flash(hit.point.clone().addScaledVector(p.dir, -0.5), p.def.color, 12 + p.def.size * 30, 0.18);
         if (p.def.aoe) this.onExplode(hit.point.clone().addScaledVector(p.dir, -0.3), p.def, p.owned);
         this.remove(i);
       } else if (p.life <= 0) {
         if (p.def.aoe) this.onExplode(p.mesh.position.clone(), p.def, p.owned);
+        else if (p.def.life) this.fx.burst(p.def.el, p.mesh.position, 0.4);
         this.remove(i);
       } else {
         p.mesh.position.addScaledVector(p.dir, step);
+        if (p.def.homing) p.mesh.lookAt(p.mesh.position.clone().add(p.dir));
         this.fx.trail(p.def.el, p.mesh.position, p.dir, p.def.size, dt);
-        if (p.def.el === 'earth') p.mesh.rotation.x += dt * 12;
+        if (p.def.shape === 'rock') p.mesh.rotation.x += dt * 12;
+        if (p.def.shape === 'bubble') p.mesh.scale.setScalar(p.def.size * (1 + Math.sin(p.age * 25) * 0.08));
+        if (p.def.shape === 'wisp') p.mesh.scale.setScalar(p.def.size * (1 + Math.sin(p.age * 40 + p.spin) * 0.25));
       }
     }
   }
@@ -156,7 +218,7 @@ export class Projectiles {
     const p = this.list[i];
     this.scene.remove(p.mesh);
     (p.mesh.material as THREE.Material).dispose();
-    ((p.mesh.children[0] as THREE.Mesh).material as THREE.Material).dispose();
+    for (const c of p.mesh.children) ((c as THREE.Mesh).material as THREE.Material).dispose();
     this.list.splice(i, 1);
   }
 }

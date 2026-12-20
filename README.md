@@ -11,12 +11,12 @@ Gioco web 3D di combattimento PVP in terza persona, da giocare tra amici diretta
 | WASD | Movimento |
 | Mouse | Mira |
 | Clic sinistro | Attacco base |
-| Clic destro | Abilità 1 |
-| E | Abilità 2 |
+| Clic destro | Abilità 1 (il Flamethrower di Ignis si tiene premuto) |
+| E | Abilità 2 (Oren: ripremi E per calciare il muro) |
 | F | Abilità 3 |
 | Q | Ultimate (si carica facendo danni) |
 | Spazio | Salto |
-| Shift | Schivata |
+| Shift | Schivata (diversa per ogni eroe) |
 | Tab | Classifica |
 | Esc | Pausa (codice stanza e link d'invito) |
 
@@ -34,7 +34,7 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 1. ✅ **Base giocabile**: arena, telecamera in terza persona con mirino, movimento, salto, schivata, sparo, manichini da allenamento
 2. ✅ **Multiplayer tra amici**: lobby con codice stanza, fino a 6 giocatori, danni, morte e respawn, kill feed e classifica
-3. ✅ **Due eroi elementali**: Macigno (Terra) e Vampa (Fuoco)
+3. ✅ **Sei eroi elementali**: Oren (Terra), Ignis (Fuoco), Bree (Aria), Koralia (Acqua), Zoom (Fulmine), Lilyx (Ombra)
 4. ✅ **Stile grafico**: illuminazione cartoon con luce di contorno, contorni scuri, texture "pennellate", cielo caldo, bagliore sugli elementi luminosi, stendardi, rocce, erba, montagne e uccelli
 
 ### Idee per dopo
@@ -45,14 +45,15 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe, con il pulsante **Prova** per vedere ogni abilità in azione sui manichini.
 
-| | Macigno · Terra | Vampa · Fuoco | Brezza · Aria | Marea · Acqua | Saetta · Fulmine | Eclissi · Ombra |
+| | Oren · Terra | Ignis · Fuoco | Bree · Aria | Koralia · Acqua | Zoom · Fulmine | Lilyx · Ombra |
 |---|---|---|---|---|---|---|
-| Ruolo | Difensore, 260 vita | Attaccante, 180 vita | Mobilità, 170 vita, doppio salto | Controllo, 220 vita | Cecchino, 175 vita | Assassino, 165 vita |
-| Clic sinistro | Scaglia di pietra | Raffica di fiammelle | Lama di vento | Sfera d'acqua | Dardo elettrico | Pugnali d'ombra |
-| Clic destro | Scossa | Ali di fiamma | Raffica (respinge) | Sorgente (cura) | Catena (fulmine che rimbalza) | Velo d'ombra (invisibile) |
-| E | Muro di roccia | Palla di fuoco | Ventaglio (5 lame) | Onda | Scatto elettrico | Colpo alle spalle |
-| F | Pelle di pietra (-60% danni) | Fiammata (cono) | Passo del vento (teletrasporto) | Pozza (rallenta) | Campo statico (rallenta) | Ritorno (indietro di 3 s) |
-| Q | Frana | Supernova | Uragano | Tsunami | Tempesta | Notte eterna (acceca) |
+| Ruolo | Difensore (uomo), 260 vita | Attaccante (uomo), 180 vita | Mobilità (donna), 170 vita | Controllo (donna), 220 vita | Area (uomo), 175 vita | Assassino (donna), 165 vita |
+| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip | Lighting Strike | Void Slash |
+| Clic destro | Stomping Ground | Flamethrower (tieni premuto) | Fly Step | Ice Spikes | Electric Chain | Hex (acceca) |
+| E | Wall (ripremi per calciarlo) | Fire Ball | Air Slash | Bubble Shot | Thunderbolt | Back Stab |
+| F | Metal Skin | Flame Pillar | Wind Stream (tira verso di sé) | Healing Water | Conduit | Shadow Recall |
+| Shift | Dig Dash | Rocket Dash | Breath Dash | Skate Dash | Volt Dash | Soul Dash |
+| Q | Rock Tomp | Meteor | Hurricane | Tsunami | Tempest | Eternal Night |
 
 ## Scontri
 
@@ -62,7 +63,7 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
-Personaggi: manichino animato della **Universal Animation Library** di [Quaternius](https://quaternius.com), licenza CC0. Il file è stato alleggerito (solo le animazioni usate) e si trova in `public/models/Mannequin.glb`. Ogni eroe ha materiali, giunture luminose, decorazioni e particelle del proprio elemento, definiti in `src/models.ts`.
+Personaggi: corpi maschili e femminili della raccolta **Universal Base Characters** e animazioni della **Universal Animation Library**, entrambe di [Quaternius](https://quaternius.com), licenza CC0. I file sono stati alleggeriti e si trovano in `public/models/` (`Male.glb`, `Female.glb`, `Anims.glb`). Ogni eroe ha la tuta del proprio elemento con venature luminose, capelli e decorazioni, definiti in `src/models.ts`.
 
 ## Tecnologie
 

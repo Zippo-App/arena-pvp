@@ -71,6 +71,8 @@ export class RemotePlayer {
 
   get name() { return this.state?.n ?? '...'; }
   get alive() { return !!this.state && !this.state.dead; }
+  /** si può colpire: vivo e non sotto terra o dissolto */
+  get targetable() { return this.alive && !/[dv]/.test(this.state!.fl ?? ''); }
 
   receive(s: PlayerState) {
     if (s.c !== this.heroIndex && HEROES[s.c]) this.setHero(s.c);
@@ -83,8 +85,8 @@ export class RemotePlayer {
   update(dt: number) {
     const s = this.state;
     if (!s || this.snaps.length === 0) return;
-    this.model.root.visible = !s.iv;
-    this.hitbox.visible = false;
+    this.model.root.visible = true;
+    this.model.setStatus(s.dead ? '' : s.fl ?? '');
 
     const rt = performance.now() - INTERP_DELAY;
     let a = this.snaps[0], b = this.snaps[this.snaps.length - 1];
