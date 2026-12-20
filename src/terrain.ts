@@ -4,7 +4,7 @@
  * positive = rivolte verso l'alto (ci si può stare sopra), negative = verso il basso (sotto chiome, archi…).
  * Le celle vuote sono fuori dall'arena: muro invisibile ai piedi delle montagne.
  */
-export const STEP = 0.6;
+export const STEP = 0.52;
 
 export class Terrain {
   private W: number;

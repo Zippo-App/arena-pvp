@@ -53,7 +53,7 @@ sun.position.set(18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = sc.bottom = -50; sc.right = sc.top = 50; sc.near = 1; sc.far = 90;
+sc.left = sc.bottom = -32; sc.right = sc.top = 32; sc.near = 1; sc.far = 90;
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 
@@ -64,6 +64,17 @@ scene.add(birds.group);
 // Bagliore (bloom) leggero sugli elementi luminosi: occhi, cristalli, fiamme
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// sicurezza: un pixel non valido (NaN) verrebbe allargato dal bagliore in un quadrato nero
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      bool bad = !(c.r == c.r) || !(c.g == c.g) || !(c.b == c.b) || c.r > 6e4 || c.g > 6e4 || c.b > 6e4;
+      gl_FragColor = bad ? vec4(0.0, 0.0, 0.0, 1.0) : max(c, vec4(0.0));
+    }`,
+}));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 1.2);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
