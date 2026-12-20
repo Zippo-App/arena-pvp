@@ -47,8 +47,47 @@ body { font-family: 'Nunito', system-ui, sans-serif; color: #f4ead8; user-select
 .panel { text-align: center; padding: 40px 56px; border: 3px solid #f4ead8; border-radius: 14px; background: rgba(30,24,34,.85); }
 .panel h1 { font-family: 'Lilita One', sans-serif; font-size: 64px; letter-spacing: 4px; color: #ffb35c; text-shadow: 0 4px 0 #6b2d1a; }
 .panel .sub { opacity: .7; margin-bottom: 24px; }
-#play { pointer-events: auto; font-family: 'Lilita One', sans-serif; font-size: 24px; padding: 12px 32px; border: 0; border-radius: 10px;
-  background: #ff8a3c; color: #2a1408; cursor: pointer; box-shadow: 0 4px 0 #8a3a14; }
-#play:hover { background: #ffa35c; }
 .keys { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; margin-top: 28px; text-align: left; font-size: 15px; }
 .keys b { display: inline-block; min-width: 96px; color: #ffd26a; }
+
+/* --- Menu e lobby --- */
+.hidden { display: none !important; }
+.field { display: block; text-align: left; font-size: 14px; opacity: .9; margin-bottom: 14px; }
+.panel input { pointer-events: auto; display: block; width: 100%; margin-top: 4px; font: 800 18px 'Nunito', sans-serif; padding: 10px 12px;
+  border-radius: 8px; border: 2px solid #f4ead8; background: rgba(0,0,0,.35); color: #f4ead8; outline: none; }
+.panel input:focus { border-color: #ffb35c; }
+#code { width: 130px; margin: 0; text-transform: uppercase; letter-spacing: 6px; text-align: center; font-family: 'Lilita One', sans-serif; }
+.row { display: flex; gap: 10px; justify-content: center; margin-top: 10px; }
+.col { display: flex; flex-direction: column; gap: 10px; align-items: center; margin-top: 16px; }
+.panel button { pointer-events: auto; font-family: 'Lilita One', sans-serif; font-size: 20px; padding: 10px 24px; border: 0; border-radius: 10px;
+  background: #ff8a3c; color: #2a1408; cursor: pointer; box-shadow: 0 4px 0 #8a3a14; }
+.panel button:hover { background: #ffa35c; }
+.panel button.ghost { background: transparent; color: #f4ead8; box-shadow: inset 0 0 0 2px #f4ead8; }
+.panel button.ghost:hover { background: rgba(255,255,255,.08); }
+.panel button:disabled { opacity: .5; cursor: default; }
+#menu-msg { min-height: 22px; margin-top: 10px; color: #ffb35c; }
+#room-info { font-size: 18px; }
+#room-info b { font-family: 'Lilita One', sans-serif; font-size: 34px; letter-spacing: 6px; color: #ffd26a; display: block; }
+
+/* --- HUD multiplayer --- */
+#room-badge { position: absolute; left: 24px; top: 20px; font-size: 15px; text-shadow: 0 2px 0 #000; }
+#room-badge b { font-family: 'Lilita One', sans-serif; letter-spacing: 3px; color: #ffd26a; }
+#killfeed { position: absolute; right: 24px; top: 20px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+#killfeed div { background: rgba(0,0,0,.5); padding: 4px 12px; border-radius: 6px; font-size: 15px; animation: fade 5s forwards; }
+#killfeed .me { box-shadow: inset 0 0 0 2px #ffb35c; }
+@keyframes fade { 85% { opacity: 1; } to { opacity: 0; } }
+#death { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-family: 'Lilita One', sans-serif; font-size: 40px;
+  color: #ff6a4a; text-shadow: 0 3px 0 #000; }
+#death small { display: block; font-family: 'Nunito', sans-serif; font-size: 20px; color: #f4ead8; }
+#vignette { position: absolute; inset: 0; opacity: 0; transition: opacity .35s;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(200,30,20,.55)); }
+#vignette.on { opacity: 1; transition: none; }
+#scoreboard { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); min-width: 420px; padding: 20px 28px; display: none;
+  background: rgba(30,24,34,.88); border: 3px solid #f4ead8; border-radius: 12px; }
+#scoreboard.show { display: block; }
+#scoreboard h2 { font-family: 'Lilita One', sans-serif; letter-spacing: 3px; text-align: center; margin-bottom: 10px; color: #ffb35c; }
+#scoreboard table { width: 100%; border-collapse: collapse; }
+#scoreboard th { font-size: 13px; opacity: .7; text-align: left; padding: 4px 8px; }
+#scoreboard td { padding: 6px 8px; border-top: 1px solid rgba(244,234,216,.15); font-size: 17px; }
+#scoreboard th:not(:first-child), #scoreboard td:not(:first-child) { text-align: center; }
+#scoreboard tr.me td { color: #ffd26a; }

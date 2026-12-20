@@ -22,21 +22,45 @@
         <div class="slot" id="slot-dodge"><div class="cd"></div><b>SHIFT</b><small>Schivata</small></div>
       </div>
       <div id="damage-layer"></div>
+      <div id="vignette"></div>
+      <div id="room-badge"></div>
+      <div id="killfeed"></div>
+      <div id="death"></div>
+      <div id="scoreboard"><h2>CLASSIFICA</h2><table><thead><tr><th>Giocatore</th><th>Uccisioni</th><th>Morti</th></tr></thead><tbody></tbody></table></div>
     </div>
 
     <div id="overlay">
-      <div class="panel">
+      <div class="panel" id="menu">
         <h1>ARENA PVP</h1>
-        <p class="sub">Prototipo · passo 1</p>
-        <button id="play">Clicca per giocare</button>
+        <p class="sub">Prototipo · multiplayer tra amici</p>
+        <label class="field">Il tuo nome<input id="name" maxlength="14" autocomplete="off" /></label>
+        <div class="row">
+          <button id="btn-create">Crea partita</button>
+          <button id="btn-solo" class="ghost">Allenamento</button>
+        </div>
+        <div class="row">
+          <input id="code" placeholder="CODICE" maxlength="4" autocomplete="off" />
+          <button id="btn-join">Entra</button>
+        </div>
+        <p id="menu-msg"></p>
         <ul class="keys">
           <li><b>WASD</b> muoviti</li>
           <li><b>Mouse</b> mira</li>
           <li><b>Clic sinistro</b> spara</li>
           <li><b>Spazio</b> salta</li>
           <li><b>Shift</b> schivata</li>
+          <li><b>Tab</b> classifica</li>
           <li><b>Esc</b> pausa</li>
         </ul>
+      </div>
+      <div class="panel hidden" id="pause">
+        <h1>PAUSA</h1>
+        <p id="room-info"></p>
+        <div class="col">
+          <button id="play">Riprendi</button>
+          <button id="btn-copy" class="ghost">Copia link d'invito</button>
+          <button id="btn-quit" class="ghost">Esci al menu</button>
+        </div>
       </div>
     </div>
 

@@ -77,49 +77,55 @@ export class Dummy {
   }
 }
 
-interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number }
+interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number; owned: boolean }
 
-export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean }
+export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean; remoteId?: string }
 
-/** Colpi a proiettile per l'attacco base. */
+/**
+ * Colpi a proiettile. I colpi "nostri" (owned) fanno danno; quelli degli altri
+ * giocatori sono solo estetici, perché il danno lo calcola chi spara.
+ */
 export class Projectiles {
   private list: Projectile[] = [];
   private ray = new THREE.Raycaster();
   private geo = new THREE.SphereGeometry(0.14, 10, 8);
-  private mat: THREE.MeshBasicMaterial;
   speed = 60;
   damage = 25;
 
-  constructor(private scene: THREE.Scene, private fx: Effects, public color = PALETTE.teal) {
-    this.mat = new THREE.MeshBasicMaterial({ color });
-  }
+  constructor(private scene: THREE.Scene, private fx: Effects) {}
 
-  fire(from: THREE.Vector3, to: THREE.Vector3) {
-    const mesh = new THREE.Mesh(this.geo, this.mat);
+  fire(from: THREE.Vector3, to: THREE.Vector3, color: number, owned = true) {
+    const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color }));
     mesh.position.copy(from);
-    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: this.color, transparent: true, opacity: 0.35 }));
+    const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35 }));
     glow.scale.setScalar(1.9);
     mesh.add(glow);
+    mesh.userData.color = color;
     this.scene.add(mesh);
-    this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2 });
+    this.list.push({ mesh, dir: to.clone().sub(from).normalize(), life: 2, owned });
   }
 
-  update(dt: number, solids: THREE.Object3D[], targets: THREE.Object3D[], onHit: (e: HitEvent) => void) {
+  /** targets: hitbox di manichini e giocatori remoti; ignore: hitbox da non considerare (sé stessi) */
+  update(dt: number, solids: THREE.Object3D[], targets: THREE.Object3D[], onHit: (e: HitEvent) => void, ignore?: THREE.Object3D) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       const step = this.speed * dt;
       this.ray.set(p.mesh.position, p.dir);
       this.ray.far = step;
-      const hit = this.ray.intersectObjects([...solids, ...targets], false)[0];
+      const hit = this.ray.intersectObjects([...solids, ...targets], false).find((h) => !(p.owned && h.object === ignore));
       p.life -= dt;
       if (hit) {
         const dummy = hit.object.userData.dummy as Dummy | undefined;
-        if (dummy && dummy.alive) {
+        const remoteId = hit.object.userData.remoteId as string | undefined;
+        if (p.owned && dummy && dummy.alive) {
           const kill = dummy.damage(this.damage);
           onHit({ point: hit.point.clone(), damage: this.damage, kill });
           this.fx.impact(hit.point, 0xffd26a, 12);
+        } else if (p.owned && remoteId) {
+          onHit({ point: hit.point.clone(), damage: this.damage, kill: false, remoteId });
+          this.fx.impact(hit.point, 0xffd26a, 12);
         } else {
-          this.fx.impact(hit.point, this.color, 8);
+          this.fx.impact(hit.point, p.mesh.userData.color, 8);
         }
         this.remove(i);
       } else if (p.life <= 0) {
@@ -133,6 +139,7 @@ export class Projectiles {
   private remove(i: number) {
     const p = this.list[i];
     this.scene.remove(p.mesh);
+    (p.mesh.material as THREE.Material).dispose();
     ((p.mesh.children[0] as THREE.Mesh).material as THREE.Material).dispose();
     this.list.splice(i, 1);
   }
