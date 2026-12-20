@@ -329,9 +329,9 @@ function setupNet(n: Net) {
     const r = remotes.get(id);
     // l'animazione di roccia e palla di fuoco parte già con il messaggio dell'abilità
     const h = HEROES[s.h] ?? HEROES[0];
-    if (s.k === 'base' ? h.id !== 'earth' : s.k !== 'fireball' && s.k !== 'thunderbolt' && s.k !== 'hex') r?.model.playAbility(s.k);
+    if (s.k === 'base' ? h.id !== 'earth' : s.k !== 'fireball' && s.k !== 'thunderbolt') r?.model.playAbility(s.k);
     const def = s.k === 'base' ? h.shot : SPECIAL_SHOTS[s.k];
-    if (def) shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false, 1, (Math.random() < 0.5 ? -0.6 : 0.6));
+    if (def) shots.fire(new THREE.Vector3(...s.o), new THREE.Vector3(...s.t), def, false, 1);
   };
   n.onAbility = (id, a) => {
     if (!(a.k === 'flystep' && !a.i) && a.k !== 'hurrpos') remotes.get(id)?.model.playAbility(a.k);
@@ -340,7 +340,6 @@ function setupNet(n: Net) {
   n.onHit = (from, h) => {
     if (player.dead || intermission) return;
     const killed = player.takeDamage(h.dmg, h.kb, h.slow);
-    if (h.blind && !player.dead) hud.setBlind(h.blind);
     hud.hurt();
     hud.setHp(player.hp, player.maxHp);
     if (killed) {
@@ -391,11 +390,11 @@ function aoeTargets(): AoeTarget[] {
   const list: AoeTarget[] = [];
   for (const r of remotes.values()) {
     if (!r.targetable) continue;
-    list.push({ pos: r.model.root.position, apply: (dmg, kb, slow, blind) => net?.sendHit(r.id, { dmg, kb, slow, blind }), hl: (on) => r.model.setHighlight(on) });
+    list.push({ pos: r.model.root.position, apply: (dmg, kb, slow) => net?.sendHit(r.id, { dmg, kb, slow }) });
   }
   for (const d of dummies) {
     if (!d.alive) continue;
-    list.push({ pos: d.root.position, apply: (dmg) => { if (dmg > 0) d.damage(dmg); }, hl: (on) => d.setHighlight(on) });
+    list.push({ pos: d.root.position, apply: (dmg) => { if (dmg > 0) d.damage(dmg); } });
   }
   return list;
 }
@@ -428,7 +427,7 @@ function aimAt(withTargets = true) {
 }
 
 /** spara verso il mirino; spread = deviazione orizzontale (radianti); from = mano o punto di partenza */
-function shoot(def: ShotDef, kind: string, spread = 0, from?: THREE.Object3D | THREE.Vector3, tilt = 0) {
+function shoot(def: ShotDef, kind: string, spread = 0, from?: THREE.Object3D | THREE.Vector3) {
   scene.updateMatrixWorld();
   if (from instanceof THREE.Vector3) muzzle.copy(from);
   else (from ?? player.model.muzzle).getWorldPosition(muzzle);
@@ -439,7 +438,7 @@ function shoot(def: ShotDef, kind: string, spread = 0, from?: THREE.Object3D | T
     d.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread).add(new THREE.Vector3(0, (Math.random() - 0.5) * 0.04, 0));
     aim.copy(muzzle).addScaledVector(d.normalize(), len);
   }
-  shots.fire(muzzle, aim, def, true, player.damageMul, tilt);
+  shots.fire(muzzle, aim, def, true, player.damageMul);
   net?.sendShot({ o: r3(muzzle), t: r3(aim), h: heroIndex, k: kind });
 }
 
@@ -467,8 +466,7 @@ function fireBase() {
     default: {
       // colpi alternati destra/sinistra
       player.model.playAbility('base');
-      const left = player.model.activeHand === player.model.muzzleL;
-      shoot(h.shot, 'base', 0, player.model.activeHand, h.id === 'shadow' ? (left ? 0.6 : -0.6) : 0);
+      shoot(h.shot, 'base', 0, player.model.activeHand);
     }
   }
   return true;
@@ -658,39 +656,6 @@ function activate(slot: Slot) {
       cast({ k: 'tempest', p: r3(handPos()), pts });
       break;
     }
-    // --- Lilyx ---
-    case 'shadow:rmb':
-      cast({ k: 'hex', p: r3(handPos()) });
-      shoot(SPECIAL_SHOTS.hex, 'hex');
-      break;
-    case 'shadow:e': {
-      const A = ABILITY.backstab;
-      const t = aimedTarget(A.range, A.aim);
-      if (!t) return refund();
-      // appare alle spalle del bersaglio, girato verso di lui
-      const dir = t.pos.clone().sub(b.pos).setY(0).normalize();
-      const to = t.pos.clone().addScaledVector(dir, 1.2);
-      if (pointBlocked(to.clone().setY(to.y + 1), arena.colliders)) to.copy(t.pos).addScaledVector(dir, -1.2);
-      cast({ k: 'backstab', p: pos, t: r3(to) });
-      b.pos.copy(to);
-      b.vel.set(0, Math.max(b.vel.y, 0), 0);
-      tpc.yaw = Math.atan2(-dir.x, -dir.z) + Math.PI;
-      t.apply(A.damage, [+(dir.x * 5).toFixed(2), 3, +(dir.z * 5).toFixed(2)]);
-      dealt(t.pos.clone().setY(t.pos.y + 1.2), A.damage);
-      break;
-    }
-    case 'shadow:f': {
-      const old = player.history[0];
-      if (old) {
-        cast({ k: 'recall', p: pos, t: r3(old.p) });
-        b.pos.copy(old.p);
-        b.vel.set(0, 0, 0);
-      }
-      player.heal(ABILITY.recall.heal);
-      hud.setHp(player.hp, player.maxHp);
-      break;
-    }
-    case 'shadow:q': cast({ k: 'night', p: pos }); break;
   }
   return true;
 }
@@ -749,18 +714,6 @@ function updateMeteor(dt: number) {
   b.vel.copy(meteor.dir).multiplyScalar(A.speed);
 }
 
-/** Back Stab: contorno viola sul bersaglio che verrebbe colpito */
-let highlighted: AoeTarget | null = null;
-function updateHighlight() {
-  let t: AoeTarget | null = null;
-  // solo quando Back Stab è davvero utilizzabile (pronto, vivo, partita in corso)
-  const ready = player.hero.id === 'shadow' && player.cdE <= 0 && !player.dead && !intermission && !player.meteor;
-  if (ready) t = aimedTarget(ABILITY.backstab.range, ABILITY.backstab.aim);
-  if (t?.pos === highlighted?.pos) return;
-  highlighted?.hl?.(false);
-  t?.hl?.(true);
-  highlighted = t;
-}
 
 const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug: ultimate sempre carica, per le prove
 if (DEBUG) (window as unknown as { __game: unknown }).__game = { player: () => player, remotes: () => remotes };
@@ -830,7 +783,6 @@ function galleryPlayer() {
 
 function resetGalleryPos() {
   player.respawn(G_POS, 0);
-  player.history = [];
   player.protection = 0;
   tpc.yaw = 0;
   tpc.pitch = -0.12;
@@ -884,10 +836,6 @@ function preview(slot: string) {
     // alza il muro, poi lo calcia
     activate('e');
     tweens.add(1.1, () => {}, () => activate('e'));
-  } else if (slot === 'f' && h.id === 'shadow') {
-    // per mostrare lo Shadow Recall: prima si sposta, poi torna indietro
-    player.dodge(new THREE.Vector3(1, 0, 0), arena.colliders);
-    tweens.add(0.8, () => {}, () => activate('f'));
   } else if (slot === 'rmb' && h.id === 'air') {
     // Fly Step in aria: prima un salto, poi il secondo con la capriola
     player.body.vel.y = h.jump;
@@ -935,7 +883,6 @@ function frame(time?: number) {
     updateFlame(dt, galleryHold > 0);
     player.update(dt, input, tpc.yaw, tpc.pitch, arena.colliders);
     updateMeteor(dt);
-    updateHighlight();
     tpc.update(player.body.pos, arena.solids);
     if (Math.abs(galleryOrbit) > 0.001) {
       const c = player.body.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
@@ -945,14 +892,13 @@ function frame(time?: number) {
     }
     for (const d of dummies) d.update(dt, camera);
     shots.update(dt, arena.solids, liveTargets(), (e) => {
-      hud.damageNumber(e.point, camera, e.damage);
+      hud.damageNumber(e.point, camera, e.damage, e.head);
     }, player.hitbox);
   } else {
     if (input.locked) tpc.look(input.mouseDX * input.sensitivity, input.mouseDY * input.sensitivity);
     updateFlame(dt, input.locked && input.down('Mouse2') && !intermission);
     player.update(dt, input, tpc.yaw, tpc.pitch, arena.colliders);
     updateMeteor(dt);
-    updateHighlight();
     if (player.body.pos.y < -20) player.body.pos.copy(pickSpawn());
     tpc.update(player.body.pos, arena.solids);
 
@@ -983,10 +929,10 @@ function frame(time?: number) {
     for (const r of remotes.values()) r.update(dt);
     const targets = [...liveTargets(), ...(player.dead ? [] : [player.hitbox])];
     shots.update(dt, arena.solids, targets, (e) => {
-      if (e.remoteId) net?.sendHit(e.remoteId, { dmg: e.damage, slow: e.slow, blind: e.blind });
+      if (e.remoteId) net?.sendHit(e.remoteId, { dmg: e.damage, slow: e.slow });
       player.ult = Math.min(1, player.ult + e.damage / ULT_DAMAGE);
       hud.hit(e.kill);
-      hud.damageNumber(e.point, camera, e.damage);
+      hud.damageNumber(e.point, camera, e.damage, e.head);
     }, player.hitbox);
     for (const d of dummies) d.update(dt, camera);
     checkEnd();

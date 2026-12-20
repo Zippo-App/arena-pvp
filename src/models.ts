@@ -34,7 +34,6 @@ const STYLES: Record<HeroKind, ElementStyle> = {
   air: { cloth: 0xd8e2e8, cloth2: 0x7cc4ec, leather: 0xe2d2b8, metal: 0xe0e6ea, metalness: 0.9, height: 1.71, width: 0.96, hide: /Acc_Pauldron|Arms_Bracer/ },
   water: { cloth: 0x2aa0e8, cloth2: 0x0a3e7a, leather: 0x1a3550, metal: 0xc4e6f0, metalness: 0.9, height: 1.75, width: 1, hide: /Arms_Bracer/ },
   lightning: { cloth: 0x2a2e70, cloth2: 0xd8a810, leather: 0x18181e, metal: 0xc07a3a, metalness: 0.95, height: 1.83, width: 0.98, hide: null },
-  shadow: { cloth: 0x8a3ae0, cloth2: 0x24103c, leather: 0x121014, metal: 0x4a4258, metalness: 0.8, height: 1.72, width: 0.95, hide: /Acc_Pauldron/ },
 };
 
 /** ossa del busto: queste seguono le animazioni "da sopra la vita" */
@@ -213,12 +212,6 @@ const ABILITY_ANIM: Record<string, AnimSpec> = {
   conduit: { clip: 'Spell_Simple_Enter', len: 0.7, scale: 1.2 },
   volt: { clip: 'Punch_Jab', len: 0.25, scale: 2 },
   tempest: { clip: 'Spell_Simple_Shoot', len: 1.0, scale: 0.8, overlay: 'raise', olen: 1.0 },
-  // Lilyx (ombra)
-  'base-shadow': { clip: 'Sword_Regular_A', len: 0.3, scale: 1.6, mirror: 'Sword_Regular_B' },
-  hex: { clip: 'Spell_Simple_Shoot', len: 0.45, scale: 1.3 },
-  backstab: { clip: 'Sword_Dash', len: 0.55, scale: 2.4, full: true },
-  recall: { clip: 'Crouch_Idle_Loop', len: 0.45, scale: 1, full: true },
-  night: { clip: 'Spell_Simple_Enter', len: 1.0, scale: 0.8, overlay: 'raise', olen: 1.0 },
 };
 
 export class AnimatedHero {
@@ -378,6 +371,14 @@ export class AnimatedHero {
     this.setUpper('Idle_Loop', 0);
   }
 
+  /** centro della testa nel mondo (per i colpi alla testa) */
+  headPos(out: THREE.Vector3) {
+    const h = this.bone('Head');
+    if (!h) return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 1.65, 0));
+    h.getWorldPosition(out);
+    return out.add(new THREE.Vector3(0, 0.1, 0));
+  }
+
   private bone(name: string) {
     return this.boneMap.get(name) ?? null;
   }
@@ -507,15 +508,6 @@ export class AnimatedHero {
         this.attach('spine_03', band, V(0, 0.03, -0.17));
         break;
       }
-      case 'shadow': {
-        // maschera di stoffa sul volto: si vedono solo gli occhi
-        const mask = this.std({ color: 0x18121e, roughness: 0.85, side: THREE.DoubleSide });
-        const g = new THREE.SphereGeometry(0.105, 18, 10, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.5, Math.PI * 0.3);
-        const m = new THREE.Mesh(g, mask);
-        m.scale.set(1, 1.15, 1.18);
-        this.attach('Head', m, V(0, 0.09, 0.005));
-        break;
-      }
     }
   }
 
@@ -606,22 +598,9 @@ export class AnimatedHero {
     }
   }
 
-  /** contorno viola (bersaglio del Back Stab) */
-  setHighlight(on: boolean) {
-    if (this.root.userData.hl === on) return;
-    this.root.userData.hl = on;
-    for (const m of this.materials) {
-      const s = m as THREE.MeshStandardMaterial;
-      if (!s.emissive) continue;
-      if (s.userData.baseEmissive === undefined) { s.userData.baseEmissive = s.emissive.getHex(); s.userData.baseEI = s.emissiveIntensity; }
-      s.emissive.setHex(on ? 0x8a3aff : s.userData.baseEmissive);
-      s.emissiveIntensity = on ? 0.7 : s.userData.baseEI;
-    }
-  }
-
   /**
    * Stati visibili anche agli altri: a = armatura di metallo, c = elettricità, w = mulinello,
-   * d = scava sotto terra, v = dissolto nel fumo, r/b/s = scatti (fuoco, vento, ghiaccio), m = meteora.
+   * d = scava sotto terra, r/b/s = scatti (fuoco, vento, ghiaccio), m = meteora.
    */
   setStatus(flags: string) {
     const prev = this.status;
@@ -630,15 +609,13 @@ export class AnimatedHero {
     const had = (f: string) => prev.includes(f), has = (f: string) => flags.includes(f);
     for (const a of this.armor) a.visible = has('a');
     this.whirl.visible = has('w');
-    const hidden = has('d') || has('v');
+    const hidden = has('d');
     this.pivot.visible = !hidden;
     const fx = fxRef;
     if (!fx) return;
     const p = this.root.position.clone();
     // comparse e sparizioni
-    for (const [f, el] of [['d', 'earth'], ['v', 'shadow']] as const) {
-      if (has(f) !== had(f)) { fx.burst(el, p.clone().setY(p.y + (f === 'd' ? 0.2 : 1)), 1.4); }
-    }
+    if (has('d') !== had('d')) fx.burst('earth', p.clone().setY(p.y + 0.2), 1.4);
     if (has('a') && !had('a')) fx.burst('earth', p.clone().setY(p.y + 1), 1);
     if (has('r') && !had('r')) fx.burst('fire', p.clone().setY(p.y + 0.2), 1);
     if (has('b') && !had('b')) fx.burst('air', p.clone().setY(p.y + 0.8), 1);
@@ -674,9 +651,6 @@ export class AnimatedHero {
     if (has('s')) {
       fx.decal(p.clone().setY(p.y + 0.03), 0xd8f4ff, 0.45, 1.6);
       fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.1), spread: 0.25, speed: [1, 3], up: 0.6, life: [0.2, 0.35], size: [0.1, 0.18], color: 0xffffff, color2: 0x9fe2ff, gravity: 6 });
-    }
-    if (has('v')) {
-      fx.emit({ pool: 'smoke', count: 2, pos: p.clone().setY(p.y + 1), spread: 0.4, speed: [0.3, 1], life: [0.4, 0.6], size: [0.7, 1], grow: 1.6, color: 0x1a1024, color2: 0x3a2050, alpha: 0.7 });
     }
     if (has('c') && Math.random() < step * 30) {
       fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.4 + Math.random() * 1.4), spread: 0.4, speed: [2, 5], life: [0.08, 0.2], size: [0.1, 0.16], color: 0xffffff, color2: 0xfff06a, drag: 5 });

@@ -61,6 +61,7 @@ export class RemotePlayer {
     this.hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.9, 8), new THREE.MeshBasicMaterial({ visible: false }));
     this.hitbox.position.y = 0.95;
     this.hitbox.userData.remoteId = id;
+    this.hitbox.userData.head = (out: THREE.Vector3) => this.model.headPos(out);
     this.model.root.add(this.hitbox);
     this.tag = new NameTag(this.hero.look.glow);
     this.tag.sprite.position.y = 2.6;
@@ -71,8 +72,8 @@ export class RemotePlayer {
 
   get name() { return this.state?.n ?? '...'; }
   get alive() { return !!this.state && !this.state.dead; }
-  /** si può colpire: vivo e non sotto terra o dissolto */
-  get targetable() { return this.alive && !/[dv]/.test(this.state!.fl ?? ''); }
+  /** si può colpire: vivo e non sotto terra */
+  get targetable() { return this.alive && !/d/.test(this.state!.fl ?? ''); }
 
   receive(s: PlayerState) {
     if (s.c !== this.heroIndex && HEROES[s.c]) this.setHero(s.c);

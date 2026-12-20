@@ -38,8 +38,6 @@ export class Player {
   slowT = 0;
   /** meteora in corso: impostata e gestita dal gioco */
   meteor = false;
-  /** posizioni recenti, per lo "Shadow Recall" */
-  history: { t: number; p: THREE.Vector3 }[] = [];
   /** carica dell'ultimate, da 0 a 1 */
   ult = 0;
   /** hitbox usata dai colpi (estetici) degli altri giocatori */
@@ -58,7 +56,7 @@ export class Player {
   get maxHp() { return this.hero.hp; }
 
   /** non può essere colpito (sotto terra o dissolto nel fumo) */
-  get untargetable() { return this.dashFlag === 'd' || this.dashFlag === 'v'; }
+  get untargetable() { return this.dashFlag === 'd'; }
 
   /** stati visibili anche agli altri giocatori: vedi AnimatedHero.setStatus */
   get flags() {
@@ -106,7 +104,6 @@ export class Player {
     this.healT = 0;
     this.slowT = 0;
     this.meteor = false;
-    this.history = [];
     this.model.root.visible = true;
     this.model.setStatus('');
     this.model.root.rotation.y = yaw + Math.PI;
@@ -140,7 +137,7 @@ export class Player {
       this.onDodge('volt', from, to);
       return true;
     }
-    const flag = { dig: 'd', rocket: 'r', breath: 'b', skate: 's', soul: 'v' }[d.kind];
+    const flag = { dig: 'd', rocket: 'r', breath: 'b', skate: 's' }[d.kind];
     this.dash(dir, d.speed, d.time, flag);
     this.onDodge(d.kind, from);
     return true;
@@ -163,11 +160,6 @@ export class Player {
     this.slowT = Math.max(0, this.slowT - dt);
     this.rootT = Math.max(0, this.rootT - dt);
     if (this.healT > 0 && !this.dead) { this.healT -= dt; this.heal(this.healRate * dt); }
-    const now = performance.now();
-    if (!this.dead && (this.history.length === 0 || now - this.history[this.history.length - 1].t > 100)) {
-      this.history.push({ t: now, p: this.body.pos.clone() });
-      while (this.history.length > 0 && now - this.history[0].t > 2100) this.history.shift();
-    }
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.floatT = Math.max(0, this.floatT - dt);
     if (this.dead) {

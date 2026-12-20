@@ -34,7 +34,7 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 1. ✅ **Base giocabile**: arena, telecamera in terza persona con mirino, movimento, salto, schivata, sparo, manichini da allenamento
 2. ✅ **Multiplayer tra amici**: lobby con codice stanza, fino a 6 giocatori, danni, morte e respawn, kill feed e classifica
-3. ✅ **Sei eroi elementali**: Oren (Terra), Ignis (Fuoco), Bree (Aria), Koralia (Acqua), Zoom (Fulmine), Lilyx (Ombra)
+3. ✅ **Cinque eroi elementali**: Oren (Terra), Ignis (Fuoco), Bree (Aria), Koralia (Acqua), Zoom (Fulmine)
 4. ✅ **Stile grafico**: illuminazione cartoon con luce di contorno, contorni scuri, texture "pennellate", cielo caldo, bagliore sugli elementi luminosi, stendardi, rocce, erba, montagne e uccelli
 
 ### Idee per dopo
@@ -45,19 +45,21 @@ Per provare il multiplayer da solo, aggiungi `?locale` all'indirizzo e apri il g
 
 Nel menu, il pulsante **Personaggi** mostra statistiche e abilità di ogni eroe, con il pulsante **Prova** per vedere ogni abilità in azione sui manichini.
 
-| | Oren · Terra | Ignis · Fuoco | Bree · Aria | Koralia · Acqua | Zoom · Fulmine | Lilyx · Ombra |
-|---|---|---|---|---|---|---|
-| Ruolo | Difensore (uomo), 260 vita | Attaccante (uomo), 180 vita | Mobilità (donna), 170 vita | Controllo (donna), 220 vita | Area (uomo), 175 vita | Assassino (donna), 165 vita |
-| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip | Lightning Strike | Void Slash |
-| Clic destro | Stomping Ground | Flamethrower (tieni premuto) | Fly Step | Ice Spikes | Electric Chain | Hex (acceca) |
-| E | Wall (ripremi per calciarlo) | Fire Ball | Air Slash | Bubble Shot | Thunderbolt | Back Stab |
-| F | Metal Skin | Flame Pillar | Wind Stream (tira verso di sé) | Healing Water | Conduit | Shadow Recall |
-| Shift | Dig Dash | Rocket Dash | Breath Dash | Skate Dash | Volt Dash | Soul Dash |
-| Q | Rock Stomp | Meteor | Hurricane | Tsunami | Tempest | Eternal Night |
+| | Oren · Terra | Ignis · Fuoco | Bree · Aria | Koralia · Acqua | Zoom · Fulmine |
+|---|---|---|---|---|---|
+| Ruolo | Difensore (uomo), 1100 vita | Attaccante (uomo), 850 vita | Mobilità (donna), 800 vita | Controllo (donna), 1000 vita | Area (uomo), 850 vita |
+| Clic sinistro | Rock Slab | Will O Wisp | Air Blast | Water Whip | Lightning Strike |
+| Clic destro | Stomping Ground | Flamethrower (tieni premuto) | Fly Step | Ice Spikes | Electric Chain |
+| E | Wall (ripremi per calciarlo) | Fire Ball | Air Slash | Bubble Shot | Thunderbolt |
+| F | Metal Skin | Flame Pillar | Wind Stream (tira verso di sé) | Healing Water | Conduit |
+| Shift | Dig Dash | Rocket Dash | Breath Dash | Skate Dash | Volt Dash |
+| Q | Rock Stomp | Meteor | Hurricane | Tsunami | Tempest |
 
 ## Scontri
 
 Online vince chi arriva per primo a **15 uccisioni**. L'eroe resta bloccato per tutto lo scontro: alla fine compare la classifica e si sceglie l'eroe per lo scontro successivo, che parte dopo 12 secondi.
+
+I colpi alla testa fanno il 25% di danno in più (numero rosso con il punto esclamativo).
 
 I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cambiando i numeri.
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { part } from './toon';
 import { AnimatedHero, modelsReady } from './models';
 
-export type HeroKind = 'earth' | 'fire' | 'air' | 'water' | 'lightning' | 'shadow';
+export type HeroKind = 'earth' | 'fire' | 'air' | 'water' | 'lightning';
 
 export interface HeroLook {
   kind: HeroKind;
@@ -31,6 +31,7 @@ export class HeroModel {
   private spinners: THREE.Object3D[] = [];
   /** punto da cui partono i colpi */
   muzzle = new THREE.Object3D();
+  private headMesh!: THREE.Object3D;
   private t = 0;
 
   constructor(public look: HeroLook) {
@@ -62,6 +63,7 @@ export class HeroModel {
     const head = part(new THREE.SphereGeometry(0.27, 16, 12), look.skin);
     head.position.y = 1.0;
     torso.add(belly, belt, head);
+    this.headMesh = head;
 
     for (const x of [-0.1, 0.1]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), glowMat);
@@ -127,26 +129,6 @@ export class HeroModel {
       ]).setIndex([0, 1, 2, 2, 3, 4, 4, 5, 2]), glowMat);
       bolt.position.set(0, 0.45, 0.37);
       torso.add(goggles, bolt);
-    } else if (look.kind === 'shadow') {
-      // cappuccio scuro, maschera, due code di sciarpa
-      const hood = part(new THREE.ConeGeometry(0.34, 0.75, 10), look.hair, 0.02);
-      hood.position.set(0, 1.15, -0.05);
-      hood.rotation.x = -0.25;
-      const mask = part(new THREE.CylinderGeometry(0.25, 0.22, 0.18, 14, 1, true, -Math.PI / 2, Math.PI), look.accent, 0.01);
-      mask.position.set(0, 0.93, 0.02);
-      torso.add(hood, mask);
-      for (const x of [-0.1, 0.1]) {
-        const tail = part(new THREE.BoxGeometry(0.1, 0.7, 0.04), look.accent, 0.015);
-        tail.position.set(x, 0.45, -0.34);
-        tail.rotation.set(0.5, 0, x * 2);
-        torso.add(tail);
-      }
-      for (const x of [-1, 1]) {
-        const spike = part(new THREE.ConeGeometry(0.07, 0.3, 5), look.accent, 0.015);
-        spike.position.set(x * 0.5, 0.85, 0);
-        spike.rotation.z = -x * 0.8;
-        torso.add(spike);
-      }
     } else if (look.kind === 'water') {
       // cappuccio, spallacci a conchiglia, sfera d'acqua che orbita
       const hood = part(new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.7), look.hair, 0.02);
@@ -241,8 +223,9 @@ export class HeroModel {
   /** il modello semplice non ha animazioni brevi */
   playOnce(_kind: 'shoot' | 'cast' | 'hit' | 'cheer') {}
   playAbility(_kind: string) {}
-  setHighlight(_on: boolean) {}
-  setStatus(flags: string) { this.root.visible = !/[dv]/.test(flags); }
+  setStatus(flags: string) { this.root.visible = !/d/.test(flags); }
+  /** centro della testa nel mondo (per i colpi alla testa) */
+  headPos(out: THREE.Vector3) { return this.headMesh.getWorldPosition(out); }
   get muzzleL() { return this.muzzle; }
   get activeHand() { return this.muzzle; }
 

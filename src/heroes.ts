@@ -2,7 +2,7 @@ import type { HeroLook } from './character';
 import type { Element } from './fx';
 
 /** forma del proiettile */
-export type ShotShape = 'orb' | 'rock' | 'streak' | 'crescent' | 'bubble' | 'wisp' | 'bolt';
+export type ShotShape = 'orb' | 'rock' | 'streak' | 'bubble' | 'wisp' | 'bolt';
 
 export interface ShotDef {
   /** elemento: decide scia e impatto */
@@ -18,8 +18,6 @@ export interface ShotDef {
   aoe?: { radius: number; damage: number };
   /** rallentamento (secondi) inflitto a chi viene colpito */
   slow?: number;
-  /** accecamento (secondi) inflitto a chi viene colpito */
-  blind?: number;
   /** segue un po' il bersaglio più vicino per qualche istante */
   homing?: { time: number; turn: number };
 }
@@ -29,10 +27,10 @@ export type Slot = 'rmb' | 'e' | 'f' | 'q';
 export interface AbilityInfo { name: string; cd: number; desc: string; icon: string }
 
 /** tipo di schivata: ogni eroe ha la sua */
-export type DodgeKind = 'dig' | 'rocket' | 'breath' | 'skate' | 'volt' | 'soul';
+export type DodgeKind = 'dig' | 'rocket' | 'breath' | 'skate' | 'volt';
 
 export interface HeroDef {
-  id: 'earth' | 'fire' | 'air' | 'water' | 'lightning' | 'shadow';
+  id: 'earth' | 'fire' | 'air' | 'water' | 'lightning';
   name: string;
   role: string;
   hp: number;
@@ -163,28 +161,6 @@ export const HEROES: HeroDef[] = [
     desc: 'Preciso e rapido. Colpisce più nemici insieme.',
     difficulty: 2,
   },
-  {
-    id: 'shadow',
-    name: 'Lilyx',
-    role: 'Ombra · Assassino',
-    hp: 750,
-    speed: 8,
-    jump: 9.6,
-    look: { kind: 'shadow', sex: 'f', skin: 0xb8a0b0, body: 0x2a2236, accent: 0x5a3a7a, glow: 0xb57aff, hair: 0x2a1838 },
-    fireRate: 0.25,
-    shot: { el: 'shadow', shape: 'crescent', color: 0xb57aff, size: 0.18, speed: 80, damage: 13, life: 0.4 },
-    baseName: 'Void Slash',
-    baseDesc: 'Fendenti d\'ombra dove miri, alternando mano destra e sinistra.',
-    dodge: { kind: 'soul', name: 'Soul Dash', icon: '👻', desc: 'Si dissolve in fumo e ricompare alla fine dello scatto.', speed: 30, time: 0.22, cd: 2 },
-    abilities: {
-      rmb: { name: 'Hex', icon: '🔮', cd: 9, desc: 'Una palla d\'ombra: chi viene colpito resta accecato per un attimo.' },
-      e: { name: 'Back Stab', icon: '🗡️', cd: 10, desc: 'Compare alle spalle del nemico che miri (lo vedi evidenziato) e lo accoltella.' },
-      f: { name: 'Shadow Recall', icon: '⏪', cd: 11, desc: 'Svanisce nella sua ombra e ricompare dove si trovava 2 secondi fa.' },
-      q: { name: 'Eternal Night', icon: '🌑', cd: 0, desc: 'Una cupola di buio: danneggia e acceca chi è dentro. Nessuno vede attraverso, tranne lei.' },
-    },
-    desc: 'Sfuggente e letale da vicino. Colpisce e sparisce.',
-    difficulty: 3,
-  },
 ];
 
 /** colpi speciali, identificati da un nome nei messaggi di rete */
@@ -192,7 +168,6 @@ export const SPECIAL_SHOTS: Record<string, ShotDef> = {
   fireball: { el: 'fire', shape: 'orb', color: 0xff5a2a, size: 0.42, speed: 36, damage: 35, aoe: { radius: 4.5, damage: 80 } },
   bubble: { el: 'water', shape: 'bubble', color: 0x7fd4ff, size: 0.24, speed: 42, damage: 24, life: 1.2 },
   thunderbolt: { el: 'lightning', shape: 'bolt', color: 0xfff06a, size: 0.22, speed: 90, damage: 40, aoe: { radius: 3.5, damage: 75 } },
-  hex: { el: 'shadow', shape: 'orb', color: 0x7a3aff, size: 0.32, speed: 48, damage: 55, blind: 1.5 },
 };
 
 /** danni necessari per caricare l'ultimate (si carica anche col tempo) */

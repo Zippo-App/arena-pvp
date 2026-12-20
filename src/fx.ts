@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type Element = 'earth' | 'fire' | 'air' | 'water' | 'lightning' | 'shadow';
+export type Element = 'earth' | 'fire' | 'air' | 'water' | 'lightning';
 
 type Range = [number, number];
 type PoolKind = 'glow' | 'smoke' | 'solid';
@@ -216,7 +216,6 @@ export const ELEMENT_COLORS: Record<Element, [number, number, number]> = {
   air: [0xc8f4ff, 0xffffff, 0x8ee8ff],
   water: [0x4fc3ff, 0xd8f4ff, 0x1f7fd0],
   lightning: [0xfff06a, 0xffffff, 0xffb81a],
-  shadow: [0xb57aff, 0xe0c8ff, 0x1a1024],
 };
 
 /** Particelle, lampi di luce e scossa della telecamera. */
@@ -325,10 +324,6 @@ export class Effects {
         this.emit({ pool: 'glow', count: N(22), pos: p, speed: [8, 18], life: [0.12, 0.32], size: [0.12, 0.22], grow: 0, color: 0xffffff, color2: 0xffd23a, gravity: 12, drag: 4 });
         this.emit({ pool: 'glow', count: 1, pos: p, life: [0.12, 0.12], size: [1.3 * s, 1.3 * s], grow: 0.2, color: 0xfff6a0, alpha: 0.6 });
         break;
-      case 'shadow':
-        this.emit({ pool: 'smoke', count: N(14), pos: p, spread: 0.4 * s, speed: [1, 3], life: [0.6, 1.0], size: [0.5 * s, 0.75 * s], grow: 2, color: 0x1a1024, color2: 0x3a2050, alpha: 0.6, gravity: -1, drag: 2 });
-        this.emit({ pool: 'glow', count: N(12), pos: p, spread: 0.3, speed: [2, 6], up: 0.5, life: [0.3, 0.7], size: [0.15, 0.28], color: 0xd8a8ff, color2: 0x7a3aff, gravity: -2, drag: 2.5 });
-        break;
     }
   }
 
@@ -354,10 +349,6 @@ export class Effects {
         break;
       case 'lightning':
         this.emit({ pool: 'glow', count: rate(70), pos: p, spread: s * 0.8, speed: [2, 6], life: [0.06, 0.16], size: [0.08, 0.16], color: 0xffffff, color2: 0xfff06a, drag: 6 });
-        break;
-      case 'shadow':
-        this.emit({ pool: 'smoke', count: rate(40), pos: p, spread: s * 0.5, speed: [0.2, 0.6], life: [0.3, 0.55], size: [s * 2.4, s * 3.2], grow: 1.6, color: 0x2a1838, color2: 0x4a2a66, alpha: 0.75 });
-        this.emit({ pool: 'glow', count: rate(30), pos: p, spread: s * 0.4, speed: [0.3, 1], life: [0.2, 0.4], size: [s * 1.2, s * 1.8], grow: 0, color: 0xc89aff, alpha: 0.6 });
         break;
     }
   }

@@ -4,6 +4,10 @@ import { PALETTE } from './arena';
 import { Effects } from './fx';
 import type { ShotDef } from './heroes';
 
+/** colpo alla testa: danno ×1.25 */
+export const HEADSHOT_BONUS = 1.25;
+const HEAD_RADIUS = 0.2;
+
 /** Manichino da allenamento: bersaglio con vita che si rialza dopo qualche secondo. */
 export class Dummy {
   root = new THREE.Group();
@@ -34,6 +38,7 @@ export class Dummy {
     this.hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 2.3, 8), new THREE.MeshBasicMaterial({ visible: false }));
     this.hitbox.position.y = 1.15;
     this.hitbox.userData.dummy = this;
+    this.hitbox.userData.head = (out: THREE.Vector3) => out.set(0, 2.05, 0).applyMatrix4(this.root.matrixWorld);
     this.root.add(this.hitbox);
 
     this.barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.12), new THREE.MeshBasicMaterial({ color: 0x1b1418, depthTest: false }));
@@ -43,10 +48,6 @@ export class Dummy {
     this.root.add(this.barBg, this.bar);
     this.root.position.copy(home);
   }
-
-  /** evidenziato come bersaglio del Back Stab */
-  highlighted = false;
-  setHighlight(on: boolean) { this.highlighted = on; }
 
   /** nell'anteprima i manichini non muoiono mai */
   immortal = false;
@@ -73,7 +74,7 @@ export class Dummy {
     }
     const mat = this.body.material as THREE.MeshToonMaterial;
     this.flash -= dt;
-    mat.emissive.setHex(this.flash > 0 ? 0xffffff : this.highlighted ? 0x8a3aff : 0x000000);
+    mat.emissive.setHex(this.flash > 0 ? 0xffffff : 0x000000);
 
     const k = this.hp / this.maxHp;
     this.bar.scale.x = Math.max(k, 0.001);
@@ -88,7 +89,7 @@ export class Dummy {
 
 interface Projectile { mesh: THREE.Mesh; dir: THREE.Vector3; life: number; age: number; owned: boolean; def: ShotDef; dmg: number; spin: number }
 
-export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean; remoteId?: string; slow?: number; blind?: number }
+export interface HitEvent { point: THREE.Vector3; damage: number; kill: boolean; remoteId?: string; slow?: number; head?: boolean }
 
 /**
  * Colpi a proiettile. I colpi "nostri" (owned) fanno danno; quelli degli altri
@@ -99,7 +100,6 @@ export class Projectiles {
   private ray = new THREE.Raycaster();
   private geo = new THREE.SphereGeometry(1, 10, 8);
   private rock = new THREE.DodecahedronGeometry(1.1, 0);
-  private crescent = new THREE.TorusGeometry(1, 0.16, 4, 18, Math.PI);
   private tmp = new THREE.Vector3();
   /** chiamata quando un colpo esplosivo esplode (per tutti, owned indica se è nostro) */
   onExplode: (p: THREE.Vector3, def: ShotDef, owned: boolean) => void = () => {};
@@ -109,8 +109,7 @@ export class Projectiles {
   /** quanti colpi nostri di questo tipo sono ancora in volo */
   countOwned(def: ShotDef) { return this.list.filter((p) => p.owned && p.def === def).length; }
 
-  /** tilt: inclinazione dei fendenti (per alternare destra e sinistra) */
-  fire(from: THREE.Vector3, to: THREE.Vector3, def: ShotDef, owned = true, dmgMul = 1, tilt = 0) {
+  fire(from: THREE.Vector3, to: THREE.Vector3, def: ShotDef, owned = true, dmgMul = 1) {
     const dir = to.clone().sub(from).normalize();
     const light = new THREE.Color(def.color).lerp(new THREE.Color(0xffffff), 0.55).getHex();
     let mesh: THREE.Mesh;
@@ -119,11 +118,6 @@ export class Projectiles {
       case 'rock':
         mesh = new THREE.Mesh(this.rock, toon(0x8a7458));
         mesh.scale.setScalar(def.size);
-        glowOpacity = 0;
-        break;
-      case 'crescent':
-        mesh = new THREE.Mesh(this.crescent, new THREE.MeshBasicMaterial({ color: light }));
-        mesh.scale.set(def.size * 4, def.size * 4, def.size * 2);
         glowOpacity = 0;
         break;
       case 'bubble':
@@ -141,7 +135,6 @@ export class Projectiles {
     }
     mesh.position.copy(from);
     mesh.lookAt(from.clone().add(dir));
-    if (def.shape === 'crescent') mesh.rotateZ(Math.PI / 2 + tilt);
     const glow = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: glowOpacity, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.setScalar(1.9);
     glow.visible = glowOpacity > 0;
@@ -186,13 +179,17 @@ export class Projectiles {
         const dummy = hit.object.userData.dummy as Dummy | undefined;
         const remoteId = hit.object.userData.remoteId as string | undefined;
         const s = Math.min(1.6, 0.5 + p.def.size * 2.5);
-        const extra = { slow: p.def.slow, blind: p.def.blind };
+        // colpo alla testa: la traiettoria passa vicino al centro della testa -> +25% di danno
+        const headFn = hit.object.userData.head as ((out: THREE.Vector3) => THREE.Vector3) | undefined;
+        const head = !!headFn && this.passesNear(p.mesh.position, p.dir, headFn(this.headTmp), HEAD_RADIUS);
+        const dmg = head ? Math.round(p.dmg * HEADSHOT_BONUS) : p.dmg;
+        const extra = { slow: p.def.slow, head };
         if (p.owned && dummy && dummy.alive) {
-          const kill = dummy.damage(p.dmg);
-          onHit({ point: hit.point.clone(), damage: p.dmg, kill, ...extra });
+          const kill = dummy.damage(dmg);
+          onHit({ point: hit.point.clone(), damage: dmg, kill, ...extra });
           this.fx.impact(hit.point, 0xfff1b0, 8);
         } else if (p.owned && remoteId) {
-          onHit({ point: hit.point.clone(), damage: p.dmg, kill: false, remoteId, ...extra });
+          onHit({ point: hit.point.clone(), damage: dmg, kill: false, remoteId, ...extra });
           this.fx.impact(hit.point, 0xfff1b0, 8);
         }
         this.fx.burst(p.def.el, hit.point, s);
@@ -212,6 +209,14 @@ export class Projectiles {
         if (p.def.shape === 'wisp') p.mesh.scale.setScalar(p.def.size * (1 + Math.sin(p.age * 40 + p.spin) * 0.25));
       }
     }
+  }
+
+  private headTmp = new THREE.Vector3();
+  /** la retta (origine o, direzione d) passa entro r dal punto c? */
+  private passesNear(o: THREE.Vector3, d: THREE.Vector3, c: THREE.Vector3, r: number) {
+    const v = c.clone().sub(o);
+    const along = Math.max(0, v.dot(d));
+    return v.addScaledVector(d, -along).length() <= r;
   }
 
   private remove(i: number) {

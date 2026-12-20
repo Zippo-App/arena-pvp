@@ -11,17 +11,10 @@ export class Hud {
   private hitTimer = 0;
   private vignette = $('vignette');
   private vigTimer = 0;
-  private blind = $('blind');
-  private blindT = 0;
   private feed = $('killfeed');
   private death = $('death');
   private board = $('scoreboard');
   private badge = $('room-badge');
-
-  /** schermo oscurato (Notte eterna) */
-  setBlind(sec: number) {
-    this.blindT = Math.max(this.blindT, sec);
-  }
 
   hurt() {
     this.vignette.classList.add('on');
@@ -117,12 +110,13 @@ export class Hud {
     this.hitTimer = 0.08;
   }
 
-  damageNumber(world: THREE.Vector3, cam: THREE.Camera, n: number) {
+  /** head = colpo alla testa (numero più grande e rosso) */
+  damageNumber(world: THREE.Vector3, cam: THREE.Camera, n: number, head = false) {
     const p = world.clone().project(cam);
     if (p.z > 1) return;
     const el = document.createElement('div');
-    el.className = 'dmg';
-    el.textContent = String(n);
+    el.className = head ? 'dmg head' : 'dmg';
+    el.textContent = head ? `${n}!` : String(n);
     el.style.left = `${(p.x * 0.5 + 0.5) * innerWidth + (Math.random() - 0.5) * 20}px`;
     el.style.top = `${(-p.y * 0.5 + 0.5) * innerHeight}px`;
     this.layer.appendChild(el);
@@ -130,8 +124,6 @@ export class Hud {
   }
 
   update(dt: number) {
-    this.blindT = Math.max(0, this.blindT - dt);
-    this.blind.style.opacity = String(Math.min(1, this.blindT * 2) * 0.9);
     if (this.vigTimer > 0) {
       this.vigTimer -= dt;
       if (this.vigTimer <= 0) this.vignette.classList.remove('on');

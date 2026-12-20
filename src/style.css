@@ -142,7 +142,6 @@ table.score th { font-size: 13px; opacity: .7; padding: 4px 8px; }
 table.score td { padding: 6px 8px; border-top: 1px solid rgba(244,234,216,.15); }
 table.score tr.me td { color: #ffd26a; }
 #results-timer { margin-top: 12px; font-family: 'Lilita One', sans-serif; font-size: 20px; color: #ffd26a; }
-#blind { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(20,10,30,.75) 0, #0d0814 60%); }
 
 /* --- Barra in basso al centro: vita sopra, abilità sotto --- */
 #bottom-left { left: 50%; transform: translateX(-50%); bottom: 112px; width: 440px; text-align: center; }
@@ -164,3 +163,6 @@ body.in-gallery #bottom-left, body.in-gallery #bottom-right, body.in-gallery #cr
 .slot.ult.cooling { border-color: #9a8a5a; }
 .slot.dodge { margin-right: 14px; }
 .slot.ult { margin-left: 14px; }
+
+/* colpo alla testa */
+.dmg.head { color: #ff4a3a; font-size: 30px; }

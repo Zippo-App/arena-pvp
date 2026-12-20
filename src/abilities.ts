@@ -10,8 +10,7 @@ export interface AbilityMsg {
     | 'flame' | 'fbcharge' | 'pillar' | 'meteorup' | 'meteor'
     | 'flystep' | 'airslash' | 'stream' | 'hurricane' | 'hurrpos'
     | 'icespikes' | 'healwater' | 'tsunami'
-    | 'chain' | 'tbcharge' | 'conduit' | 'volt' | 'tempest'
-    | 'hex' | 'backstab' | 'recall' | 'night';
+    | 'chain' | 'tbcharge' | 'conduit' | 'volt' | 'tempest';
   p: [number, number, number];
   /** direzione orizzontale (yaw) */
   y?: number;
@@ -26,9 +25,7 @@ export interface AbilityMsg {
 /** qualcosa che può subire danni da un'area (giocatore remoto o manichino) */
 export interface AoeTarget {
   pos: THREE.Vector3;
-  apply: (dmg: number, kb: [number, number, number], slow?: number, blind?: number) => void;
-  /** evidenzia il bersaglio (contorno del Back Stab) */
-  hl?: (on: boolean) => void;
+  apply: (dmg: number, kb: [number, number, number], slow?: number) => void;
 }
 
 export const ABILITY = {
@@ -57,10 +54,6 @@ export const ABILITY = {
   thunderbolt: { charge: 0.35, dash: 7 },
   conduit: { duration: 5 },
   tempest: { count: 6, spread: 6, radius: 3, damage: 65, interval: 0.35, warn: 0.6, delay: 0.5 },
-  // Lilyx
-  backstab: { range: 12, aim: 0.35, damage: 120 },
-  recall: { seconds: 2, heal: 80 },
-  night: { radius: 9, duration: 4, tick: 0.5, damage: 25, blind: 1.2 },
 };
 
 const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -155,13 +148,13 @@ export class Abilities {
   /** anello di particelle che si allarga a terra */
   private ring(p: THREE.Vector3, el: Element, n: number, speed: number, y = 0.2) {
     const ground = groundAt(p);
-    const dust = el === 'earth' ? 0xd8c49a : el === 'fire' ? 0x6a5048 : el === 'water' ? 0xeaf8ff : el === 'shadow' ? 0x2a1838 : 0xffffff;
-    const glow = ({ earth: 0x9cff6a, fire: 0xffa040, air: 0xc8f4ff, water: 0x7fd4ff, lightning: 0xfff06a, shadow: 0xb57aff } as Record<Element, number>)[el];
+    const dust = el === 'earth' ? 0xd8c49a : el === 'fire' ? 0x6a5048 : el === 'water' ? 0xeaf8ff : 0xffffff;
+    const glow = ({ earth: 0x9cff6a, fire: 0xffa040, air: 0xc8f4ff, water: 0x7fd4ff, lightning: 0xfff06a } as Record<Element, number>)[el];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
       const v = new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).multiplyScalar(speed * (0.8 + Math.random() * 0.4));
       const at = ground.clone().setY(ground.y + y);
-      this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: v, life: [0.6, 0.9], size: [0.7, 1], grow: 2, color: dust, alpha: el === 'shadow' ? 0.6 : 0.45, drag: 3 });
+      this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: v, life: [0.6, 0.9], size: [0.7, 1], grow: 2, color: dust, alpha: 0.45, drag: 3 });
       if (i % 2 === 0) this.fx.emit({ pool: 'glow', count: 1, pos: at, vel: v.multiplyScalar(1.2), life: [0.3, 0.5], size: [0.3, 0.45], color: glow, drag: 3 });
     }
   }
@@ -283,18 +276,6 @@ export class Abilities {
         this.streak(up(p), up(to), 'lightning');
         return;
       case 'tempest': return this.tempest(p, m.pts ?? [], owned);
-      // --- Lilyx ---
-      case 'hex': this.charge(p, 'shadow', 0.15); return;
-      case 'backstab': case 'recall': {
-        for (const q of [p, to]) {
-          this.fx.burst('shadow', up(q), 1.6);
-          shockwave(this.scene, this.tw, q, 1.8, 0xb57aff, 0.3);
-        }
-        this.streak(up(p), up(to), 'shadow');
-        if (m.k === 'backstab') { this.fx.flash(up(to), 0xb57aff, 25, 0.25); this.fx.shake(0.2, to); }
-        return;
-      }
-      case 'night': return this.night(p, owned);
     }
   }
 
@@ -314,7 +295,7 @@ export class Abilities {
 
   /** globo che si carica in un punto (palla di fuoco, saetta, maledizione) */
   private charge(p: THREE.Vector3, el: Element, time: number) {
-    const color = el === 'fire' ? 0xff8a3c : el === 'lightning' ? 0xfff06a : 0x9a4aff;
+    const color = el === 'fire' ? 0xff8a3c : 0xfff06a;
     const orb = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
     orb.position.copy(p);
     this.scene.add(orb);
@@ -667,30 +648,4 @@ export class Abilities {
     });
   }
 
-  /** cupola di buio: acceca e ferisce chi sta dentro */
-  private night(p: THREE.Vector3, owned: boolean) {
-    p = groundAt(p);
-    const A = ABILITY.night;
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(A.radius, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x120a1a, transparent: true, opacity: owned ? 0.42 : 0.97, side: THREE.DoubleSide, depthWrite: !owned }));
-    dome.position.copy(p);
-    this.fx.burst('shadow', p.clone().setY(p.y + 1), 3);
-    this.ring(p, 'shadow', 30, 12);
-    this.fx.shake(0.5, p);
-    this.scene.add(dome);
-    this.tw.add(A.duration, (k) => {
-      dome.scale.setScalar(k < 0.08 ? k / 0.08 : 1);
-      (dome.material as THREE.MeshBasicMaterial).opacity = (owned ? 0.42 : 0.97) * (k > 0.9 ? (1 - k) / 0.1 : 1);
-      const a = Math.random() * Math.PI * 2, r = A.radius * (0.3 + Math.random() * 0.7);
-      const at = new THREE.Vector3(p.x + Math.cos(a) * r, p.y + 0.3 + Math.random() * 2, p.z + Math.sin(a) * r);
-      this.fx.emit({ pool: 'smoke', count: 1, pos: at, vel: new THREE.Vector3(-Math.sin(a) * 3, 0.8, Math.cos(a) * 3), life: [0.8, 1.2], size: [0.8, 1.2], grow: 1.8, color: 0x1a1024, color2: 0x3a2050, alpha: 0.55 });
-      if (Math.random() < 0.5) this.fx.emit({ pool: 'glow', count: 1, pos: at, speed: [0.5, 1.5], up: 1, life: [0.6, 1.0], size: [0.15, 0.25], color: 0xd8a8ff, gravity: -1.5 });
-    }, () => this.scene.remove(dome));
-    this.ticking(A.duration, A.tick, owned, () => {
-      for (const t of this.targets()) {
-        if (t.pos.distanceTo(p) > A.radius) continue;
-        t.apply(A.damage, [0, 0, 0], undefined, A.blind);
-        this.onDealt(t.pos.clone().setY(t.pos.y + 1), A.damage);
-      }
-    });
-  }
   }
