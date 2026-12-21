@@ -5,7 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeroKind, HeroLook } from './character';
 import type { Effects } from './fx';
 import { fxGeo } from './fxmodels';
-import { fireMaterial, windMaterial } from './firefx';
+import { fireMaterial, windMaterial, waterMaterial } from './firefx';
 
 /**
  * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): ogni file contiene il modello,
@@ -182,13 +182,15 @@ const HERO_ANIM: Record<HeroKind, HeroAnims> = {
     },
   },
   water: {
-    dash: 'slide_right',
+    // animazioni fatte in Blender apposta per Koralia (sorgente: art/heroes/koralia.blend)
+    dash: 'Koralia_Skate',
     abilities: {
-      'base-water': { clip: 'mage_soell_cast_4', from: 0.6, len: 0.4, scale: 1.6 },
-      icespikes: { clip: 'mage_soell_cast_2', from: 0.6, len: 0.6, scale: 2, full: true },
-      bubble: { clip: 'mage_soell_cast', from: 0.4, len: 0.2, scale: 2.2 },
-      healwater: { clip: 'mage_soell_cast_7', from: 0.4, len: 0.8, scale: 1.3 },
-      tsunami: { clip: 'mage_soell_cast_1', from: 0.5, len: 0.9, scale: 1.4 },
+      // frustata con la destra e con la sinistra, alternate (la frusta parte dalla mano giusta: activeHand)
+      'base-water': { clip: 'Koralia_WhipR', altClip: 'Koralia_WhipL', len: 0.45, scale: 1 },
+      icespikes: { clip: 'Koralia_IceSpikes', len: 0.65, scale: 1, full: true },
+      bubble: { clip: 'Koralia_BubbleR', altClip: 'Koralia_BubbleL', len: 0.16, scale: 1 },
+      healwater: { clip: 'Koralia_Heal', len: 0.95, scale: 1 },
+      tsunami: { clip: 'Koralia_Tsunami', len: 1.05, scale: 1, full: true },
     },
   },
 };
@@ -374,6 +376,13 @@ export class AnimatedHero {
     // mulinello d'acqua (Healing Water): compare solo durante l'abilità
     this.whirl = new THREE.Group();
     const wm = new THREE.MeshStandardMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.5, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+    for (let i = 0; i < 2; i++) {
+      // una fascia d'acqua che sale a spirale attorno al corpo (più stretta in alto)
+      const pts: THREE.Vector2[] = [];
+      for (let j = 0; j <= 10; j++) { const t = j / 10; pts.push(new THREE.Vector2(0.62 + i * 0.12 - t * 0.12, t * (1.9 - i * 0.3))); }
+      const band = new THREE.Mesh(new THREE.LatheGeometry(pts, 36), waterMaterial({ speed: 1.2 + i * 0.5, scale: [9, 2.5], fadeEnd: 0.4, fadeStart: 0.2, opacity: 0.6 - i * 0.15, twist: 1.2 }));
+      this.whirl.add(band);
+    }
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55 + i * 0.08, 0.025, 6, 40, Math.PI * 1.3), wm);
       ring.rotation.x = Math.PI / 2;
@@ -603,6 +612,7 @@ export class AnimatedHero {
     }
     if (has('s')) {
       fx.decal(p.clone().setY(p.y + 0.03), 0xd8f4ff, 0.45, 1.6);
+      if (Math.random() < 0.35) fx.decal(p.clone().setY(p.y + 0.03), 0x9fd8f8, 0.5 + Math.random() * 0.25, 2.2, fx.frostTex);
       fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.1), spread: 0.25, speed: [1, 3], up: 0.6, life: [0.2, 0.35], size: [0.1, 0.18], color: 0xffffff, color2: 0x9fe2ff, gravity: 6 });
     }
     if (has('w')) {

@@ -240,11 +240,32 @@ export class Effects {
   }
 
   private decals: { m: THREE.Mesh; t: number; life: number }[] = [];
+  /** brina: cristalli a sei punte disegnati una volta su una tela */
+  readonly frostTex = (() => {
+    const S = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    g.strokeStyle = '#fff';
+    g.lineCap = 'round';
+    const arm = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
+      const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+      g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke();
+      if (depth > 0) for (const t of [0.45, 0.75]) for (const s of [-1, 1]) arm(x + (ex - x) * t, y + (ey - y) * t, a + s * 1.05, len * 0.35, w * 0.6, depth - 1);
+    };
+    for (let i = 0; i < 6; i++) arm(S / 2, S / 2, (i / 6) * Math.PI * 2, S * 0.46, 3, 2);
+    const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
   private decalGeo = new THREE.CircleGeometry(1, 20);
   private nextDecal = 0;
 
   /** macchia piatta sul terreno che svanisce (ghiaccio, bruciature) */
-  decal(p: THREE.Vector3, color: number, size: number, life: number) {
+  decal(p: THREE.Vector3, color: number, size: number, life: number, map: THREE.Texture | null = null) {
     if (this.decals.length < 80) {
       const m = new THREE.Mesh(this.decalGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
       m.rotation.x = -Math.PI / 2;
@@ -256,7 +277,10 @@ export class Effects {
     if (!d) return;
     d.m.position.copy(groundAt(p)).y += 0.02;
     d.m.scale.setScalar(size);
-    (d.m.material as THREE.MeshBasicMaterial).color.setHex(color);
+    const dm = d.m.material as THREE.MeshBasicMaterial;
+    dm.color.setHex(color);
+    if (dm.map !== map) { dm.map = map; dm.needsUpdate = true; }
+    d.m.rotation.z = Math.random() * 6.3;
     d.t = 0; d.life = life;
     d.m.visible = true;
   }

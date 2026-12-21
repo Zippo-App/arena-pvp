@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Effects, Tweens, explosion, shockwave, warning, groundAt, type Element } from './fx';
 import { part, toon } from './toon';
 import { fxGeo } from './fxmodels';
-import { fireMaterial, setFireOpacity, windMaterial } from './firefx';
+import { fireMaterial, setFireOpacity, windMaterial, waterMaterial } from './firefx';
 import { SLAB_TIMING } from './models';
 import { PALETTE, type Arena } from './arena';
 
@@ -52,6 +52,45 @@ export const ABILITY = {
 };
 
 const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+
+/**
+ * forma dell'onda: lungo X la larghezza; il profilo (Y in alto, Z in avanti) sale da dietro e si arriccia in avanti in cima.
+ * La coordinata V va dal piede dell'onda alla punta della cresta, così l'acqua "scorre" verso la cresta.
+ */
+function waveGeometry(width: number, height: number) {
+  const prof: [number, number][] = [];
+  const N = 16;
+  for (let j = 0; j <= N; j++) {
+    const t = j / N;
+    // da dietro (z=-0.6h, y=0) sale fino in cima e poi si piega in avanti e in giù (ricciolo)
+    const a = t * Math.PI * 1.25;
+    const r = height * (0.55 - 0.15 * t);
+    prof.push([-Math.cos(a) * r * 1.1 + height * 0.05, Math.sin(a) * r + (1 - Math.cos(Math.min(a, Math.PI / 2))) * height * 0.45]);
+  }
+  const W = 24;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= W; i++) {
+    const u = i / W;
+    const x = (u - 0.5) * width;
+    // i bordi laterali dell'onda sono più bassi
+    const edge = Math.sin(u * Math.PI) ** 0.35;
+    for (let j = 0; j <= N; j++) {
+      const [z, y] = prof[j];
+      pos.push(x, y * edge, z * edge);
+      uv.push(u * 4, j / N);
+    }
+  }
+  for (let i = 0; i < W; i++) for (let j = 0; j < N; j++) {
+    const a = i * (N + 1) + j, b = a + N + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
 
 /** crepe nel terreno: disegnate una volta su una tela, poi riusate (bianche, il colore lo dà il materiale) */
 const crackTex = (() => {
@@ -617,27 +656,41 @@ export class Abilities {
     const A = ABILITY.icespikes;
     const f = fwdOf(yaw);
     const side = new THREE.Vector3(-f.z, 0, f.x);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(A.width, A.length), new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.55, depthWrite: false }));
-    pool.rotation.set(-Math.PI / 2, 0, yaw);
-    pool.position.copy(groundAt(p.clone().addScaledVector(f, A.length / 2 + 0.8))).y += 0.02;
+    // pozza d'acqua tonda davanti a Koralia: da qui parte il ghiaccio
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40).rotateX(-Math.PI / 2),
+      waterMaterial({ speed: 0.6, scale: [10, 2], fadeEnd: 0.15, fadeStart: 0, opacity: 0.8 }));
+    const poolAt = groundAt(p.clone().addScaledVector(f, 1.6));
+    pool.position.copy(poolAt).y += 0.03;
+    pool.scale.setScalar(0.01);
     this.scene.add(pool);
-    const mat = new THREE.MeshToonMaterial({ color: 0xd8f4ff, emissive: 0x4fc3ff, emissiveIntensity: 0.4, transparent: true, opacity: 0.9 });
+    this.tw.add(0.25, (k) => pool.scale.setScalar(Math.max(0.01, 1 - (1 - k) * (1 - k))));
+    // brina lungo la linea delle schegge
+    for (let i = 0; i < 9; i++) this.fx.decal(p.clone().addScaledVector(f, 2 + (i / 8) * A.length), 0x9fd8f8, 0.9 + Math.random() * 0.4, A.pool + 1, this.fx.frostTex);
+    const mat = new THREE.MeshToonMaterial({ color: 0x8fd0f0, emissive: 0x2f8fd0, emissiveIntensity: 0.25, transparent: true, opacity: 0.82 });
     const spikes: THREE.Mesh[] = [];
-    for (let i = 0; i < 14; i++) {
-      const along = 1.2 + (i / 13) * A.length;
-      const s = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.6 + Math.random() * 0.8, 5), mat);
-      s.position.copy(p).addScaledVector(f, along).addScaledVector(side, (Math.random() - 0.5) * A.width * 0.8).setY(p.y - 1.5);
-      s.rotation.set((Math.random() - 0.5) * 0.5 + f.z * 0.3, 0, (Math.random() - 0.5) * 0.5 - f.x * 0.3);
+    for (let i = 0; i < 16; i++) {
+      const along = 1.2 + (i / 15) * A.length;
+      // schegge scolpite (lo stesso modello degli spuntoni di Oren, in ghiaccio), sempre più grandi verso il fondo
+      const s = new THREE.Mesh(fxGeo('Spike', i), mat);
+      const sc = 0.8 + (i / 15) * 0.7 + Math.random() * 0.3;
+      s.scale.set(sc * 0.8, sc * (1.1 + Math.random() * 0.4), sc * 0.8);
+      const at = p.clone().addScaledVector(f, along).addScaledVector(side, (Math.random() - 0.5) * A.width * 0.8);
+      // inclinate in avanti, verso dove si mira
+      s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(f.x * 0.55, 1, f.z * 0.55).add(side.clone().multiplyScalar((Math.random() - 0.5) * 0.5)).normalize());
+      s.rotateY(Math.random() * 6);
+      s.position.copy(groundAt(at)).y -= 2.2 * sc;
+      const top = groundAt(at).y;
       this.scene.add(s);
       spikes.push(s);
-      this.tw.add(0.04 * i + 0.001, () => {}, () => {
-        this.tw.add(0.15, (k) => (s.position.y = p.y - 1.5 + k * 2.1));
+      this.tw.add(0.035 * i + 0.001, () => {}, () => {
+        this.tw.add(0.15, (k) => (s.position.y = top - 2.2 * sc + Math.sin(k * Math.PI / 2) * 2.2 * sc));
         this.fx.emit({ pool: 'glow', count: 4, pos: s.position.clone().setY(p.y + 0.2), speed: [2, 4], up: 0.8, life: [0.2, 0.4], size: [0.12, 0.2], color: 0xffffff, color2: 0x9fe2ff, gravity: 8 });
         this.fx.emit({ pool: 'solid', count: 3, pos: s.position.clone().setY(p.y + 0.2), speed: [2, 5], up: 0.8, life: [0.3, 0.6], size: [0.08, 0.15], color: 0xd8f4ff, gravity: 16 });
       });
     }
-    this.tw.add(A.pool, (k) => ((pool.material as THREE.MeshBasicMaterial).opacity = 0.55 * Math.min(1, (1 - k) * 4)), () => {
+    this.tw.add(A.pool, (k) => setFireOpacity(pool.material as THREE.Material, 0.8 * Math.min(1, (1 - k) * 4)), () => {
       this.scene.remove(pool);
+      pool.geometry.dispose(); (pool.material as THREE.Material).dispose();
       for (const s of spikes) { this.scene.remove(s); this.fx.burst('water', s.position.clone().setY(p.y + 0.5), 0.3); }
     });
     if (owned) {
@@ -791,21 +844,26 @@ export class Abilities {
   private waveFx(p: THREE.Vector3, yaw: number, length: number, width: number, time: number, height: number) {
     p = groundAt(p);
     const f = fwdOf(yaw);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(height, height, width, 20, 1, false, 0, Math.PI), new THREE.MeshToonMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.75 }));
-    m.rotation.set(0, yaw, Math.PI / 2);
-    const foam = new THREE.Mesh(new THREE.BoxGeometry(width, 0.25, 0.6), new THREE.MeshBasicMaterial({ color: 0xeaf8ff }));
-    m.add(foam);
-    foam.rotation.z = -Math.PI / 2;
-    foam.position.x = -height;
+    // onda: un profilo che sale dal fondo, si arriccia in avanti in cima (cresta), esteso su tutta la larghezza
+    const m = new THREE.Group();
+    const wave = new THREE.Mesh(waveGeometry(width, height), waterMaterial({ speed: 1.6, scale: [16, 2.5], fadeEnd: 0.08, fadeStart: 0.12, opacity: 0.9 }));
+    const back = new THREE.Mesh(waveGeometry(width * 0.98, height * 0.82), new THREE.MeshToonMaterial({ color: 0x2f7fb8, transparent: true, opacity: 0.85 }));
+    back.position.z = -0.4;
+    m.add(back, wave);
+    m.rotation.y = yaw + Math.PI;
     this.scene.add(m);
     this.tw.add(time, (k) => {
       m.position.copy(p).addScaledVector(f, 1 + k * length).setY(p.y);
-      (m.material as THREE.MeshToonMaterial).opacity = 0.75 * (k > 0.8 ? (1 - k) / 0.2 : 1);
+      // si alza in fretta, corre, e alla fine si abbassa
+      const h = k < 0.15 ? k / 0.15 : k > 0.8 ? 1 - (k - 0.8) / 0.2 * 0.8 : 1;
+      m.scale.set(1, Math.max(0.05, h), 1);
+      setFireOpacity(wave.material as THREE.Material, 0.9 * (k > 0.8 ? (1 - k) / 0.2 : 1));
+      (back.material as THREE.MeshToonMaterial).opacity = 0.85 * (k > 0.8 ? (1 - k) / 0.2 : 1);
       const side = new THREE.Vector3(-f.z, 0, f.x);
       const crest = m.position.clone().setY(p.y + height * 0.9).addScaledVector(side, (Math.random() - 0.5) * width);
       this.fx.emit({ pool: 'solid', count: Math.ceil(height), pos: crest, spread: 0.3, vel: f.clone().multiplyScalar(length / time * 0.6), speed: [2, 5], up: 0.8, life: [0.4, 0.7], size: [0.15, 0.3], grow: 0.5, color: 0x4fc3ff, color2: 0xd8f4ff, gravity: 16 });
-      this.fx.emit({ pool: 'smoke', count: 1, pos: crest, spread: 0.4, speed: [0.5, 1.5], up: 1, life: [0.5, 0.8], size: [height * 0.4, height * 0.6], grow: 2, color: 0xeaf8ff, alpha: 0.6, drag: 2 });
-    }, () => this.scene.remove(m));
+      if (Math.random() < 0.5) this.fx.emit({ pool: 'smoke', count: 1, pos: crest, spread: 0.4, speed: [0.5, 1.5], up: 1, life: [0.4, 0.6], size: [height * 0.2, height * 0.35], grow: 1.5, color: 0xeaf8ff, alpha: 0.35, drag: 2 });
+    }, () => { this.scene.remove(m); wave.geometry.dispose(); back.geometry.dispose(); (wave.material as THREE.Material).dispose(); (back.material as THREE.Material).dispose(); });
   }
 
   private removeWall(w: Wall) {

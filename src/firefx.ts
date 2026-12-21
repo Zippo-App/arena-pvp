@@ -24,6 +24,8 @@ export interface FireOpts {
   fadeStart?: number;
   /** torsione a spirale: quante volte le lingue girano attorno alla forma dal basso all'alto (vortici) */
   twist?: number;
+  /** 'normal' per l'acqua (copre invece di illuminare); di base si somma alla luce come il fuoco */
+  blend?: 'add' | 'normal';
 }
 
 const VERT = /* glsl */ `
@@ -91,8 +93,34 @@ export function fireMaterial(o: FireOpts = {}) {
     fragmentShader: FRAG,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: o.blend === 'normal' ? THREE.NormalBlending : THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+  });
+}
+
+/** acqua: stesso movimento, ma blu con la schiuma chiara, e copre invece di illuminare */
+export function waterMaterial(o: FireOpts = {}) {
+  return fireMaterial({ core: 0xeaf8ff, edge: 0x2a8fd0, blend: 'normal', opacity: 0.85, ...o });
+}
+
+/** bolla di sapone d'acqua: trasparente al centro, bordo chiaro */
+export function bubbleMaterial(color = 0x7fd4ff) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uTime },
+    vertexShader: VERT,
+    fragmentShader: /* glsl */ `
+uniform vec3 uColor;
+uniform float uTime;
+varying vec2 vUv;
+varying float vFacing;
+void main() {
+  float rim = pow(1.0 - vFacing, 2.2);
+  float shine = smoothstep(0.92, 1.0, sin(vUv.x * 6.2831853 + uTime * 2.0) * 0.5 + 0.5) * smoothstep(0.55, 0.8, vUv.y);
+  vec3 c = mix(uColor, vec3(1.0), rim * 0.6 + shine);
+  gl_FragColor = vec4(c, 0.08 + rim * 0.85 + shine * 0.6);
+}`,
+    transparent: true,
+    depthWrite: false,
   });
 }
 

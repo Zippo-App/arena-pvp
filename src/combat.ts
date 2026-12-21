@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { fxGeo } from './fxmodels';
-import { fireMaterial, windMaterial } from './firefx';
+import { fireMaterial, windMaterial, waterMaterial, bubbleMaterial } from './firefx';
 import { part, toon } from './toon';
 import { PALETTE } from './arena';
 import { Effects } from './fx';
@@ -107,6 +107,8 @@ export class Projectiles {
 
   private fireGeo = new THREE.SphereGeometry(1, 16, 12).rotateX(Math.PI / 2);
   private wispFire = fireMaterial({ speed: -5, scale: [5, 2.5], fadeEnd: 0.6, fadeStart: 0.05 });
+  private waterWhip = waterMaterial({ speed: -5, scale: [5, 4], fadeEnd: 0.6, fadeStart: 0.15, opacity: 0.9, twist: 1.5 });
+  private bubbleMat = bubbleMaterial(0x7fd4ff);
   private windStreak = windMaterial({ speed: -6, scale: [5, 4], fadeEnd: 0.7, fadeStart: 0.2, opacity: 0.6 });
   private orbFire = fireMaterial({ speed: -3.5, scale: [7, 3], fadeEnd: 0.5, fadeStart: 0.1 });
 
@@ -128,7 +130,7 @@ export class Projectiles {
         glowOpacity = 0;
         break;
       case 'bubble':
-        mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.35, depthWrite: false }));
+        mesh = new THREE.Mesh(this.geo, this.bubbleMat);
         mesh.scale.setScalar(def.size);
         glowOpacity = 0.25;
         break;
@@ -155,20 +157,48 @@ export class Projectiles {
     if (def.el === 'fire' && (def.shape === 'wisp' || def.shape === 'orb')) {
       // fuoco vivo attorno al colpo: una lingua di fiamma che si allunga dietro (il colpo guarda in avanti lungo +Z)
       const tail = new THREE.Mesh(this.fireGeo, def.shape === 'wisp' ? this.wispFire : this.orbFire);
-      if (def.shape === 'wisp') { tail.scale.set(1.3, 1.3, 3.2); tail.position.z = -1.6; }
-      else { tail.scale.set(1.15, 1.15, 1.9); tail.position.z = -0.55; }
+      if (def.shape === 'wisp') tail.scale.set(1.3, 1.3, 3.2);
+      else tail.scale.set(1.15, 1.15, 1.9);
+      tail.userData.full = tail.scale.z;
+      tail.userData.shift = def.shape === 'wisp' ? 0 : 1.35;
       mesh.add(tail);
+      mesh.userData.tail = tail;
+    }
+    if (def.el === 'water' && def.shape === 'streak') {
+      // frusta d'acqua: una lingua d'acqua che parte dalla mano e si allunga dietro il colpo
+      const tail = new THREE.Mesh(this.fireGeo, this.waterWhip);
+      tail.scale.set(2.2, 2.2, 6);
+      tail.userData.full = 6;
+      tail.userData.shift = 0;
+      mesh.add(tail);
+      mesh.userData.tail = tail;
     }
     if (def.el === 'air' && def.shape === 'streak') {
       // getto d'aria: una scia di vento che si allunga dietro il colpo
       const tail = new THREE.Mesh(this.fireGeo, this.windStreak);
       tail.scale.set(1.6, 1.6, 7);
-      tail.position.z = -5;
+      tail.userData.full = 7;
+      tail.userData.shift = 0;
       mesh.add(tail);
+      mesh.userData.tail = tail;
     }
     this.scene.add(mesh);
     this.fx.burst(def.el, from, 0.25);
     this.list.push({ mesh, dir, life: def.life ?? 2.5, age: 0, owned, def, dmg: Math.round(def.damage * dmgMul), spin: (Math.random() - 0.5) * 20 });
+    this.growTail(mesh, 0);
+  }
+
+  /**
+   * la coda (fuoco o vento) parte dalla mano e si allunga man mano che il colpo avanza:
+   * non è mai più lunga della strada fatta, così non spunta dietro il personaggio
+   */
+  private growTail(mesh: THREE.Object3D, travelled: number) {
+    const tail = mesh.userData.tail as THREE.Mesh | undefined;
+    if (!tail) return;
+    const local = travelled / Math.max(mesh.scale.z, 1e-3);
+    const sz = Math.max(0.05, Math.min(tail.userData.full, local / 2 + tail.userData.shift));
+    tail.scale.z = sz;
+    tail.position.z = -sz + tail.userData.shift;
   }
 
   /** targets: hitbox di manichini e giocatori; ignore: la nostra hitbox (per i nostri colpi) */
@@ -176,6 +206,7 @@ export class Projectiles {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.age += dt;
+      this.growTail(p.mesh, p.def.speed * p.age);
       // le fiammelle inseguono un po' il bersaglio più vicino davanti a loro
       if (p.def.homing && p.age < p.def.homing.time) {
         let best: THREE.Vector3 | null = null, bestD = 30;
