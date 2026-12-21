@@ -14,6 +14,7 @@ bpy.ops.wm.open_mainfile(filepath=BLEND)
 obj = bpy.data.objects['Interior']
 # l'interno e i prati nuovi in un'unica mesh temporanea
 tmp = obj.copy(); tmp.data = obj.data.copy(); bpy.context.collection.objects.link(tmp)
+obj.data.calc_loop_triangles(); NT_INT = len(obj.data.loop_triangles)   # i triangoli dopo questi sono i prati nuovi
 if 'Patches' in bpy.data.objects:
     pt = bpy.data.objects['Patches'].copy(); pt.data = bpy.data.objects['Patches'].data.copy(); bpy.context.collection.objects.link(pt)
     bpy.ops.object.select_all(action='DESELECT'); pt.select_set(True); tmp.select_set(True)
@@ -106,8 +107,8 @@ def emit(name, f, p, col, scale, tilt=1.0):
     }
     print(name, len(p))
 
-# ciuffi d'erba
-f, p, uv = sample(60000, flat)
+# ciuffi d'erba (più fitti sui prati nuovi, che altrimenti sembrano lisci)
+f, p, uv = sample(60000, flat * (1 + 2.0 * (np.arange(nt) >= NT_INT)))
 col = color_at(uv); green, dirt = kind(col)
 dens = patch(p, 3.0, 1)
 keep = green & walk_ok(p) & (rng.random(len(p)) < 0.25 + 0.75 * dens)

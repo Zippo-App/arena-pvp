@@ -50,13 +50,13 @@ export class Terrain {
   }
 
   /** un corpo alto h con i piedi a quota y non può stare in questa cella */
-  blocked(x: number, z: number, y: number, h: number) {
+  blocked(x: number, z: number, y: number, h: number, step = STEP) {
     const c = this.cell(x, z);
     if (c < 0 || this.data[c] === 0) return true;
     for (let k = 0; k < this.K; k++) {
       const s = this.value(c, k);
       if (!s) return false;
-      if (s.y > y + STEP) return s.up || s.y < y + h; // dentro la roccia, oppure soffitto basso
+      if (s.y > y + step) return s.up || s.y < y + h; // dentro la roccia, oppure soffitto basso
     }
     return false;
   }
@@ -66,7 +66,8 @@ export class Terrain {
     if (this.blocked(x, z, y, h)) return true;
     for (let a = 0; a < 8; a++) {
       const t = (a / 8) * Math.PI * 2;
-      if (this.blocked(x + Math.cos(t) * r, z + Math.sin(t) * r, y, h)) return true;
+      // sul bordo del cilindro si tollera un po' di pendenza in più: scale e rampe ripide si salgono camminando
+      if (this.blocked(x + Math.cos(t) * r, z + Math.sin(t) * r, y, h, STEP + 0.3)) return true;
     }
     return false;
   }

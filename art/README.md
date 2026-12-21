@@ -15,7 +15,7 @@ File da aprire e modificare in Blender (versione 4.2 o più recente). Il gioco n
 Il modello originale dell'arena (quello dipinto da 200 MB, `arena.glb` nei file del progetto) non è nel repository perché è troppo grande. Gli script in `scripts/` lo trasformano nei file del gioco, in quest'ordine (si lanciano con il modulo `bpy` di Blender 5.x e con Node):
 
 1. `arena_split.py`: porta il modello alla scala del gioco e lo divide in **Interior** (valle, rovine, pareti interne) ed **Exterior** (versanti esterni delle montagne e fondo, che da dentro non si vedono).
-2. `arena_reshape.py`: toglie le collinette sparse e le rovine centrali, chiude i buchi con del prato, costruisce il tempio centrale e aggiunge scalinate finché ogni altura è raggiungibile; scrive la nuova griglia delle collisioni.
+2. `arena_reshape.py`: toglie le collinette sparse e le rovine centrali, chiude i buchi con del prato, costruisce il tempio centrale e aggiunge scalinate (con sponde di pietra) finché ogni altura è raggiungibile; apre un corridoio di circa 5 m lungo tutto il bordo, dentro le montagne (toglie gli altipiani ai margini, chiude il taglio con pareti di roccia e stende prato alla quota della valle); nella griglia delle collisioni scale e gradoni del tempio diventano rampe, così si salgono camminando. Scrive la nuova griglia e, accanto, un file `-scale.json` con le scale per i test di camminata.
 3. `arena_textures.py` + `arena_detail_maps.py`: disegnano con i nodi di Blender le tessiture ripetibili di roccia, erba e terra (`public/models/arena-detail/`).
 4. `arena_details.py`: sceglie dove mettere ciuffi d'erba, fiori e sassi e crea i loro modelli (`arena/dettagli.blend`).
 5. `arena_export.py` + `build-arena.mjs`: esportano e alleggeriscono: l'interno resta dettagliato, l'esterno è semplificato molto; i dettagli usano l'instancing.
@@ -40,3 +40,8 @@ I percorsi negli script sono quelli della macchina dove sono stati eseguiti: cam
 Le animazioni nuove si esportano da Blender (glTF, modalità "Actions") e si aggiungono a `oren.glb` per nome, lasciando intatto il modello. Nel codice si scelgono in `src/models.ts` (`HERO_ANIM.earth`).
 
 Gli effetti del fuoco di Ignis e del vento di Bree e dell'acqua di Koralia (onda compresa) non sono modelli: sono un materiale animato nel codice (`src/firefx.ts`) messo su coni, cilindri e sfere.
+
+## Eroi in stile illustrato
+
+- `hero_style.py`: ammorbidisce le tessiture dei personaggi (filtro bilaterale, contrasto locale, colori più caldi, normali sfumate, materiale opaco) e salva i `.blend` in `art/heroes/`.
+- `hero_apply.mjs`: copia le tessiture nuove nei `.glb` del gioco (`public/models/heroes/`), con metallo 0 e ruvidità 0.8.

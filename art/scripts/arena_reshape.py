@@ -1,3 +1,4 @@
+import os
 """Arena, passo 1b (Blender): nuova conformazione interna.
   - toglie le collinette e le rovine sparse in mezzo alla valle (meno alture, più spazio aperto)
     e chiude il buco con un pezzo di prato raccordato al terreno intorno;
@@ -65,6 +66,109 @@ for k, (x, z, r) in enumerate(REMOVE):
 bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.where(gone)[0]], context='FACES')
 bm.to_mesh(inte.data); bm.free()
 print('facce tolte', gone.sum())
+# UV su una pietra grigia chiara e su una muschiata, prese dal modello dipinto
+def find_uv(pred):
+    me = inte.data; uvd = me.uv_layers.active.data
+    n = len(uvd); idx = np.random.default_rng(1).choice(n, 60000)
+    best = None
+    for i in idx:
+        u, v = uvd[int(i)].uv
+        # il gioco legge le pareti con il colore sfocato: serve una zona uniforme attorno, senza bordi neri
+        cx_, cy_ = int((u % 1) * IW), int((v % 1) * IH)
+        blk = px[max(0, cy_ - 24):cy_ + 25, max(0, cx_ - 24):cx_ + 25].reshape(-1, 3)
+        if blk.min() < 0.12 or blk.std(0).max() > 0.07: continue
+        c = blk.mean(0)
+        s = pred(c)
+        if s is not None and (best is None or s > best[0]): best = (s, (u, v), c)
+    print('pietra', np.round(best[2], 2)); return best[1]
+grey = lambda c: (-abs(c.mean() - 0.62) - 3 * (c.max() - c.min())) if c.max() - c.min() < 0.06 else None
+STONE = find_uv(grey)
+STONE_D = find_uv(lambda c: (-abs(c.mean() - 0.45) - 3 * (c.max() - c.min())) if c.max() - c.min() < 0.06 else None)
+
+GRASS = site_uv[1]   # lo stesso prato usato per le collinette tolte
+
+# Finestre del colore dipinto da cui prendere prato e pietra con le loro variazioni (non un colore unico):
+# il quadrato più grande dell'atlante tutto d'erba (o tutto di pietra grigia), senza bordi neri.
+def find_window(pred, k=12, f=8, frac=1.0, bad=None, varied=False):
+    """finestra k*f px dell'atlante dove pred vale quasi ovunque; con varied si sceglie la più ricca di grana"""
+    sm = px[::f, ::f][: IH // f, : IW // f]
+    ok = pred(sm).astype(np.int32)
+    ii = ok.cumsum(0).cumsum(1)
+    bb = bad(sm).astype(np.int32).cumsum(0).cumsum(1) if bad is not None else None
+    lum = sm.mean(-1)
+    best, bestv = None, -1
+    for y in range(k, ok.shape[0]):
+        for x in range(k, ok.shape[1]):
+            tot = ii[y, x] - ii[y - k, x] - ii[y, x - k] + ii[y - k, x - k]
+            if tot >= frac * k * k and (bad is None or bb[y, x] - bb[y - k, x] - bb[y, x - k] + bb[y - k, x - k] == 0):
+                v = float(lum[y - k:y, x - k:x].std()) if varied else 0
+                if v > bestv: best, bestv = (x - k, y - k), v
+                if not varied: break
+        if best and not varied: break
+    if best is None: return find_window(pred, k - 2, f, frac, bad, varied) if k > 4 else None
+    x, y = best
+    print('finestra', k * f, 'px a', x * f, y * f)
+    return ((x * f + 2) / IW, (y * f + 2) / IH, (k * f - 4) / IW, (k * f - 4) / IH)
+WIN_GRASS = find_window(lambda c: (c[..., 1] - np.maximum(c[..., 0], c[..., 2]) > 0.02), k=32, frac=0.8, bad=lambda c: (c.max(-1) < 0.08) | (c.max(-1) - c.min(-1) < 0.04), varied=True)
+WIN_STONE = find_window(lambda c: (c.max(-1) - c.min(-1) < 0.07) & (c.mean(-1) > 0.3) & (c.mean(-1) < 0.75))
+def tri(v): v = v % 2.0; return v if v < 1 else 2 - v      # ripetizione a specchio: niente salti
+def win_uv(win, a, b, S):
+    return (win[0] + tri(a / S) * win[2], win[1] + tri(b / S) * win[3])
+
+# ---------------------------------------------------------------- 1b. corridoio lungo il bordo
+# Una fascia larga BAND metri lungo le montagne, dentro il confine: lì si tolgono le parti rialzate
+# (altipiani ai margini), si chiude il taglio con una parete di roccia e si stende prato alla quota della valle.
+from scipy import ndimage
+BAND = 5.5
+og0 = open(OLDGRID, 'rb').read(); hd0 = np.frombuffer(og0[:32], np.int32)
+GW0, GD0, GK0 = hd0[:3]; gx00, gz00, GR0 = hd0[3] / 1000, hd0[4] / 1000, hd0[5] / 1000
+old0 = np.frombuffer(og0[32:], np.int16).reshape(GD0, GW0, GK0)
+inside0 = old0[:, :, 0] != 0
+inside0 = ndimage.binary_fill_holes(ndimage.binary_opening(inside0, iterations=2))
+dist_in = ndimage.distance_transform_edt(inside0) * GR0          # distanza dal confine delle montagne
+# quota più bassa su cui si sta in piedi in ogni cella, poi minimo locale = fondo valle
+low = np.full((GD0, GW0), np.nan)
+for k in range(GK0):
+    v = old0[:, :, k].astype(np.float32); up = v > 0
+    y = np.abs(v) / 100 - 20
+    low = np.where(up & np.isnan(low), y, low)
+lowf = np.where(np.isnan(low) | ~inside0, 99, low)
+valley = ndimage.minimum_filter(lowf, size=int(9 / GR0))
+valley = np.where(valley > 50, np.nan, valley)
+# riempie i buchi e liscia
+vv = np.where(np.isnan(valley), 0, valley); ww = (~np.isnan(valley)).astype(float)
+valley = ndimage.gaussian_filter(vv, 4) / np.maximum(ndimage.gaussian_filter(ww, 4), 1e-3)
+def cell_of(x, z): return (np.clip(((z - gz00) / GR0).astype(int), 0, GD0 - 1), np.clip(((x - gx00) / GR0).astype(int), 0, GW0 - 1))
+def G_at(x, z):
+    j, i = cell_of(np.atleast_1d(x), np.atleast_1d(z)); return valley[j, i]
+def D_at(x, z):
+    j, i = cell_of(np.atleast_1d(x), np.atleast_1d(z)); return dist_in[j, i]
+
+bm = bmesh.new(); bm.from_mesh(inte.data)
+uvl = bm.loops.layers.uv.active
+bm.faces.ensure_lookup_table()
+fc = np.array([f.calc_center_median() for f in bm.faces])
+gx, gz = fc[:, 0], -fc[:, 1]
+dd = D_at(gx, gz); gg = G_at(gx, gz)
+cut = (dd > 0.9) & (dd < BAND) & (fc[:, 2] > gg + 1.0) & (fc[:, 2] < gg + 16)
+print('corridoio: facce rialzate tolte', int(cut.sum()))
+bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.where(cut)[0]], context='FACES')
+# parete: i bordi aperti rimasti in alto scendono fino al prato
+bm.edges.ensure_lookup_table()
+edges = []
+for e in bm.edges:
+    if not e.is_boundary: continue
+    m = (e.verts[0].co + e.verts[1].co) / 2
+    g = float(G_at(m.x, -m.y)[0])
+    if m.z > g + 0.5 and float(D_at(m.x, -m.y)[0]) < BAND + 1.0: edges.append(e)
+ret = bmesh.ops.extrude_edge_only(bm, edges=edges)
+nv = [v for v in ret['geom'] if isinstance(v, bmesh.types.BMVert)]
+for v in nv:
+    v.co.z = float(G_at(v.co.x, -v.co.y)[0]) - 0.4
+for f in [f for f in ret['geom'] if isinstance(f, bmesh.types.BMFace)]:
+    for l in f.loops: l[uvl].uv = STONE
+print('corridoio: pareti', len(edges))
+bm.to_mesh(inte.data); bm.free()
 
 # BVH del terreno rimasto (interno + esterno), per raccordare i pezzi nuovi
 def build_bvh(objs):
@@ -91,7 +195,18 @@ new = bmesh.new()
 nuv = new.loops.layers.uv.new('UVMap')
 def add_face(vs, uv):
     f = new.faces.new(vs)
-    for l in f.loops: l[nuv].uv = uv
+    grass = WIN_GRASS is not None and (uv == GRASS or uv in site_uv)
+    stone = WIN_STONE is not None and (uv == STONE or uv == STONE_D)
+    if stone:
+        f.normal_update(); n = f.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+    for l in f.loops:
+        c = l.vert.co
+        if grass: l[nuv].uv = win_uv(WIN_GRASS, c.x, c.y, 4.0)
+        elif stone:
+            a, b = [(c.y, c.z), (c.x, c.z), (c.x, c.y)][ax]
+            l[nuv].uv = win_uv(WIN_STONE, a, b, 3.0)
+        else: l[nuv].uv = uv
     return f
 
 me = inte.data
@@ -125,30 +240,28 @@ for k, (x, z, r) in enumerate(REMOVE):
                 add_face([a[j % len(a)], b[i % len(b)], b[(i + 1) % len(b)]], uv); i += 1
             else:
                 add_face([a[j % len(a)], b[i % len(b)], a[(j + 1) % len(a)]], uv); j += 1
+# prato del corridoio: quadrati di mezzo metro alla quota della valle, appena sotto il terreno esistente
+CS = 0.5
+xs = np.arange(-42, 42, CS); zs = np.arange(-47, 47, CS)
+X, Z = np.meshgrid(xs, zs)
+band = (D_at(X.ravel() + CS / 2, Z.ravel() + CS / 2) < BAND + 0.5).reshape(X.shape) & (D_at(X.ravel() + CS / 2, Z.ravel() + CS / 2) > 0.3).reshape(X.shape)
+verts = {}
+def gv(a, b):
+    if (a, b) not in verts:
+        x, z = xs[0] + a * CS, zs[0] + b * CS
+        g = float(G_at(x, z)[0]) - 0.04
+        h = surface_below(x, -z, g + 1.5)
+        if h is not None and abs(h - g) < 0.6: g = min(g, h - 0.05)
+        verts[(a, b)] = new.verts.new((x, -z, g))
+    return verts[(a, b)]
+for b_ in range(band.shape[0] - 1):
+    for a_ in range(band.shape[1] - 1):
+        if band[b_, a_]: add_face([gv(a_, b_ + 1), gv(a_ + 1, b_ + 1), gv(a_ + 1, b_), gv(a_, b_)], GRASS)   # in senso antiorario visto dall'alto: normale in su
 print('prati nuovi', len(new.faces))
 patches = new
 new = bmesh.new(); nuv = new.loops.layers.uv.new('UVMap')
 
 # ---------------------------------------------------------------- 3. il tempio al centro
-# UV su una pietra grigia chiara e su una muschiata, prese dal modello dipinto
-def find_uv(pred):
-    me = inte.data; uvd = me.uv_layers.active.data
-    n = len(uvd); idx = np.random.default_rng(1).choice(n, 60000)
-    best = None
-    for i in idx:
-        u, v = uvd[int(i)].uv
-        # il gioco legge le pareti con il colore sfocato: serve una zona uniforme attorno, senza bordi neri
-        cx_, cy_ = int((u % 1) * IW), int((v % 1) * IH)
-        blk = px[max(0, cy_ - 24):cy_ + 25, max(0, cx_ - 24):cx_ + 25].reshape(-1, 3)
-        if blk.min() < 0.12 or blk.std(0).max() > 0.07: continue
-        c = blk.mean(0)
-        s = pred(c)
-        if s is not None and (best is None or s > best[0]): best = (s, (u, v), c)
-    print('pietra', np.round(best[2], 2)); return best[1]
-grey = lambda c: (-abs(c.mean() - 0.62) - 3 * (c.max() - c.min())) if c.max() - c.min() < 0.06 else None
-STONE = find_uv(grey)
-STONE_D = find_uv(lambda c: (-abs(c.mean() - 0.45) - 3 * (c.max() - c.min())) if c.max() - c.min() < 0.06 else None)
-
 def prism(cx, cy, z0, z1, r, sides, uv, rot=0.0, top_scale=1.0, uv_top=None):
     """prisma (o tronco) regolare chiuso"""
     lo, hi = [], []
@@ -342,8 +455,12 @@ def stair_to(comp, st, seen, valley=False):
     for k in range(n + 1):
         top = y - 0.3 * (k + 1); t0 = d0 + k * 0.45
         obox(bx + bux * (t0 + 0.225), by + buy * (t0 + 0.225), yg - 1.0, top, bux, buy, 0.225, 1.25, STONE_D, STONE)
+        # sponde laterali: la scala sembra incassata nella roccia
+        for sgn in (-1, 1):
+            px_, py_ = -buy * 1.42 * sgn, bux * 1.42 * sgn
+            obox(bx + bux * (t0 + 0.225) + px_, by + buy * (t0 + 0.225) + py_, yg - 1.0, top + 0.45, bux, buy, 0.24, 0.18, STONE_D)
     print('scala: da (%.1f, %.1f) quota %.1f giù fino a %.1f, %d gradini, verso (%.2f, %.2f)' % (x, z, y, yg, n + 1, ux, uz))
-    STAIRS.append((x, z, ux, uz, d0, n))
+    STAIRS.append((x, z, ux, uz, d0, n, y, yg))
     return True
 
 STAIRS = []
@@ -382,7 +499,7 @@ for it in range(8):
     print('altipiani senza scala:', [(len(g), round(float(np.median([c[2] for c in g])), 1)) for g in groups])
     if not groups: break
     if STAIRS:
-        x, z, ux, uz, d0, n = STAIRS[-1]
+        x, z, ux, uz, d0, n = STAIRS[-1][:6]
         for t in np.arange(-1.0, d0 + n * 0.45 + 1.0, 0.5):
             ex, ez = x + ux * t, z + uz * t
             c = (int((ez - gz0) / GR), int((ex - gx0) / GR))
@@ -391,12 +508,53 @@ for it in range(8):
         print('scala dal fondo valle impossibile'); break
     grid = make_grid([inte, exte], [patches, new])
 
+# rampe invisibili: nella griglia i gradini diventano un pendio continuo, così si salgono camminando
+# (il controllo dei passi guarda mezzo metro avanti e due gradini da 30 cm sarebbero troppo)
+def set_top(j, i, want, tol=0.45):
+    cell = grid[j, i]
+    for k in range(GK - 1, -1, -1):
+        v = int(cell[k])
+        if v > 0 and abs(v / 100 - 20 - want) < tol:
+            cell[k] = max(1, int(round((want + 20) * 100))); return
+def raise_top(j, i, want):
+    cell = grid[j, i]
+    for k in range(GK - 1, -1, -1):
+        v = int(cell[k])
+        if v > 0 and v / 100 - 20 < want + 0.05 and v / 100 - 20 > want - 0.8:
+            cell[k] = max(v, int(round((want + 20) * 100))); return
+for (x, z, ux, uz, d0, n, y, yg) in STAIRS:
+    L = d0 + (n + 1) * 0.45
+    for j in range(GD):
+        for i in range(GW):
+            cx = gx0 + (i + 0.5) * GR; cz = gz0 + (j + 0.5) * GR
+            t = (cx - x) * ux + (cz - z) * uz; sd = -(cx - x) * uz + (cz - z) * ux
+            if abs(sd) > 1.3 or t < d0 or t > L + 1.6: continue
+            hL = max(yg, y - 0.3 * ((L - d0) / 0.45 + 0.5))
+            if t <= L: set_top(j, i, max(yg, y - 0.3 * ((t - d0) / 0.45 + 0.5)))
+            else: raise_top(j, i, hL - (t - L) * 0.45)   # raccordo col prato ai piedi della scala
+# tempio: gradoni a pendio continuo (distanza ottagonale dal centro)
+KN = [(11.2, -0.2), (10.3, 0.0), (8.4, 0.9), (6.1, 0.9), (4.9, 1.8), (3.5, 1.8), (2.5, 2.7), (0.0, 2.7)]
+for j in range(GD):
+    for i in range(GW):
+        cx = gx0 + (i + 0.5) * GR - CENTER[0]; cz = gz0 + (j + 0.5) * GR - CENTER[1]
+        ro = max(abs(cx * math.cos(a) + cz * math.sin(a)) for a in [k * math.pi / 4 for k in range(4)]) / math.cos(math.pi / 8)
+        if ro > 11.2: continue
+        h = float(np.interp(-ro, [-k[0] for k in KN], [k[1] for k in KN])) + GROUND
+        if ro > 9.6: raise_top(j, i, h)
+        elif h > GROUND + 0.1: set_top(j, i, h)
+st, walk = reach(grid, STEP)
+cells = {(j, i, round(y, 2)) for (j, i), v in st.items() for y in v if 2.0 < y < 11.5 and not canopy(grid[j, i], y)}
+print('in quota raggiunte a piedi dopo le rampe:', len(cells & walk), '/', len(cells))
+
 # ---------------------------------------------------------------- 5. salva
 for name, b_ in (('Patches', patches), ('Structures', new)):
     m_ = bpy.data.meshes.new(name); b_.to_mesh(m_)
     o = bpy.data.objects.new(name, m_); bpy.context.collection.objects.link(o)
     m_.materials.append(mat)
     for p in m_.polygons: p.use_smooth = name == 'Patches'
+import json
+with open(os.path.splitext(OUTGRID)[0] + '-scale.json', 'w') as fh:   # scale (per i test di camminata)
+    json.dump([[round(float(v), 3) for v in s_] for s_ in STAIRS], fh)
 with open(OUTGRID, 'wb') as fh:
     fh.write(hd.tobytes()); fh.write(grid.tobytes())
 bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=False)
