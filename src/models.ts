@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeroKind, HeroLook } from './character';
 import type { Effects } from './fx';
+import { fxGeo } from './fxmodels';
 
 /**
  * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): ogni file contiene il modello,
@@ -121,8 +122,14 @@ type Overlay = 'flinch';
  */
 type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; from?: number; mirrorFrom?: number };
 
-/** Rock Slab: quando il masso arriva in mano e quando parte (secondi dall'inizio) */
-export const SLAB_TIMING = { grab: 0.24, release: 0.62 };
+/** Rock Slab: quando il piede pesta il suolo (la roccia salta su) e quando il pugno la colpisce (secondi dall'inizio) */
+export const SLAB_TIMING = { kick: 0.2, release: 0.43 };
+/** punto (nel riferimento dell'eroe) in cui il pugno colpisce la roccia, misurato sull'animazione Oren_Slab */
+const SLAB_HIT = new THREE.Vector3(-0.3, 1.48, 0.98);
+/** punto in cui il piede pesta il suolo */
+const SLAB_STOMP = new THREE.Vector3(-0.3, 0.05, 0.45);
+/** Dig Dash: durata del tuffo e della risalita */
+const DIG_IN = 0.2, DIG_OUT = 0.4;
 
 interface HeroAnims {
   /** clip usata durante gli scatti (schivata) */
@@ -135,12 +142,13 @@ interface HeroAnims {
 const HERO_ANIM: Record<HeroKind, HeroAnims> = {
   earth: {
     abilities: {
-      slab: { clip: 'Skill_01', from: 0, len: 0.8, scale: 1 },
-      stomp: { clip: 'mage_soell_cast_2', from: 1.2, len: 0.7, scale: 2, full: true },
-      wall: { clip: 'Charged_Ground_Slam', from: 1.1, len: 0.6, scale: 2.2, full: true },
-      wallkick: { clip: 'Spartan_Kick', from: 0.25, len: 0.6, scale: 1.4, full: true },
-      metal: { clip: 'Block2', from: 0, len: 0.9, scale: 1.5 },
-      rocktomp: { clip: 'Charged_Ground_Slam', from: 0.3, len: 1.1, scale: 2.2, full: true },
+      // animazioni fatte in Blender apposta per Oren (sorgente: art/heroes/oren.blend)
+      slab: { clip: 'Oren_Slab', len: 0.75, scale: 1, full: true },
+      stomp: { clip: 'Oren_Stomp', len: 0.75, scale: 1, full: true },
+      wall: { clip: 'Oren_Wall', len: 0.85, scale: 1, full: true },
+      wallkick: { clip: 'Oren_WallKick', len: 0.6, scale: 1, full: true },
+      metal: { clip: 'Oren_Metal', len: 0.8, scale: 1 },
+      rocktomp: { clip: 'Oren_RockTomp', len: 1.1, scale: 1, full: true },
     },
   },
   fire: {
@@ -223,6 +231,14 @@ export class AnimatedHero {
   private flashT = 0;
   private flashing = false;
   private armorMat: THREE.Material | null = null;
+  /** Metal Skin: quanto è comparsa l'armatura (0 = niente, 1 = tutta), dai piedi alla testa */
+  private armorReveal = 0;
+  private armorU = { uReveal: { value: 0 }, uBaseY: { value: 0 }, uH: { value: 2 } };
+  /** Dig Dash: tempo dall'inizio del tuffo e dall'inizio della risalita (-1 = fermo) */
+  private digInT = -1;
+  private digOutT = -1;
+  private digYaw = 0;
+  private mound: THREE.Mesh | null = null;
 
   constructor(public look: HeroLook) {
     const kind = look.kind;
@@ -245,7 +261,14 @@ export class AnimatedHero {
     // armatura di metallo (Metal Skin): un guscio metallico appena più grande del corpo
     const armorMat = new THREE.MeshStandardMaterial({ color: 0xa8b0bc, metalness: 1, roughness: 0.25, transparent: true, opacity: 0.9 });
     armorMat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.022;');
+      Object.assign(sh.uniforms, this.armorU);
+      sh.vertexShader = 'varying float vArmorY;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.022;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvArmorY = (modelMatrix * vec4(transformed, 1.0)).y;');
+      // sopra la linea di comparsa l'armatura non c'è ancora; sulla linea brilla
+      sh.fragmentShader = 'uniform float uReveal;\nuniform float uBaseY;\nuniform float uH;\nvarying float vArmorY;\n' + sh.fragmentShader
+        .replace('void main() {', 'void main() {\n  float armorEdge = uReveal * (uH + 0.3) - (vArmorY - uBaseY);\n  if (armorEdge < 0.0) discard;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vec3(0.75, 1.0, 0.65) * 2.5 * (1.0 - smoothstep(0.0, 0.12, armorEdge)) * step(uReveal, 0.999);');
     };
     armorMat.customProgramCacheKey = () => 'armor';
     this.armorMat = armorMat;
@@ -266,10 +289,16 @@ export class AnimatedHero {
     const h = Math.max(1, box.max.y - box.min.y);
     const s = st.height / h;
     if (kind === 'earth') {
-      this.heldRock = new THREE.Mesh(rockGeometry(0.3, 5), this.std({ color: 0x9a7a52, roughness: 0.9, flatShading: true }));
+      this.heldRock = new THREE.Mesh(fxGeo('Rock'), this.std({ color: 0x9a7a52, roughness: 0.9, flatShading: true }));
       this.heldRock.castShadow = true;
       this.heldRock.visible = false;
       this.root.add(this.heldRock);
+      // cumulo di terra che avanza sopra Oren mentre scava
+      this.mound = new THREE.Mesh(fxGeo('Mound'), this.std({ color: 0x7a6248, roughness: 1, flatShading: true }));
+      this.mound.castShadow = true;
+      this.mound.receiveShadow = true;
+      this.mound.visible = false;
+      this.root.add(this.mound);
     }
     model.scale.setScalar(s);
     model.position.y = -1 - box.min.y * s;
@@ -380,6 +409,7 @@ export class AnimatedHero {
     const spec = this.anims.abilities[kind];
     if (!spec) return;
     if (kind === 'slab') this.rockT = 0;
+    if (kind === 'metal') this.armorReveal = 0;
     // colpi alternati: la seconda volta parte dal punto della clip in cui colpisce l'altra mano
     let from = spec.from ?? 0;
     if (spec.mirrorFrom !== undefined) {
@@ -449,16 +479,32 @@ export class AnimatedHero {
     if (prev === flags) return;
     this.status = flags;
     const had = (f: string) => prev.includes(f), has = (f: string) => flags.includes(f);
-    for (const a of this.armor) a.visible = has('a');
+    if (has('a') && !had('a')) { this.armorReveal = Math.min(this.armorReveal, 0.02); for (const a of this.armor) a.visible = true; }
     this.whirl.visible = has('w');
-    const hidden = has('d');
-    this.pivot.visible = !hidden;
+    // Dig Dash: tuffo nel terreno, poi solo il cumulo che avanza, poi la risalita
+    if (has('d') && !had('d') && this.look.kind === 'earth' && !this.wasDead) {
+      this.digInT = 0;
+      this.digOutT = -1;
+      this.playFull('Oren_DigIn', DIG_IN + 0.05);
+    } else if (has('d') && !had('d')) this.pivot.visible = false;
+    if (!has('d') && had('d')) {
+      this.pivot.visible = true;
+      if (this.mound) this.mound.visible = false;
+      this.digInT = -1;
+      if (this.look.kind === 'earth' && !this.wasDead) {
+        this.digOutT = 0;
+        this.playFull('Oren_DigOut', DIG_OUT);
+      }
+    }
     const fx = fxRef;
     if (!fx) return;
     const p = this.root.position.clone();
     // comparse e sparizioni
-    if (has('d') !== had('d')) fx.burst('earth', p.clone().setY(p.y + 0.2), 1.4);
-    if (has('a') && !had('a')) fx.burst('earth', p.clone().setY(p.y + 1), 1);
+    if (has('d') !== had('d')) {
+      fx.burst('earth', p.clone().setY(p.y + 0.2), 1.6);
+      fx.decal(p, 0x3a2a1c, 0.9, 3);
+    }
+    if (has('a') && !had('a')) fx.flash(p.clone().setY(p.y + 1), 0xdfe8ff, 14, 0.3);
     if (has('r') && !had('r')) fx.burst('fire', p.clone().setY(p.y + 0.2), 1);
     if (has('b') && !had('b')) fx.burst('air', p.clone().setY(p.y + 0.8), 1);
     if (has('s') && !had('s')) fx.burst('water', p.clone().setY(p.y + 0.2), 0.8);
@@ -477,8 +523,12 @@ export class AnimatedHero {
     const v = new THREE.Vector3(this.vel.x, 0, this.vel.y).normalize();
     if (has('d')) {
       // talpa: terra che si solleva lungo il percorso
-      fx.emit({ pool: 'solid', count: 3, pos: p.clone().setY(p.y + 0.1), spread: 0.3, speed: [2, 4], up: 0.9, life: [0.4, 0.7], size: [0.12, 0.24], grow: 0.6, color: 0x7a6650, gravity: 18 });
+      if (!this.pivot.visible) {
+      fx.emit({ pool: 'solid', count: 3, pos: p.clone().setY(p.y + 0.3), spread: 0.4, speed: [2, 5], up: 0.9, life: [0.4, 0.7], size: [0.12, 0.24], grow: 0.6, color: 0x7a6650, gravity: 18 });
+      fx.emit({ pool: 'solid', count: 1, pos: p.clone().setY(p.y + 0.3), spread: 0.4, speed: [1.5, 3], up: 0.9, life: [0.4, 0.6], size: [0.1, 0.16], grow: 0.6, color: 0x6c7f5a, gravity: 18 });
+      fx.decal(p, 0x5a4430, 0.55, 1.6);
       fx.emit({ pool: 'smoke', count: 1, pos: p.clone().setY(p.y + 0.2), spread: 0.3, speed: [0.5, 1], life: [0.6, 0.9], size: [0.6, 0.9], grow: 1.8, color: 0xc8b08a, alpha: 0.6, drag: 2 });
+      }
     }
     if (has('r') || has('m')) {
       const feet = p.clone().setY(p.y + 0.15);
@@ -614,13 +664,14 @@ export class AnimatedHero {
     }
     this.turn += (targetTurn - this.turn) * Math.min(1, dt * 7);
     this.model.rotation.y = this.turn;
+    const digging = this.updateDig(dt, fwd, side);
 
     this.restorePose();
     this.mixer.update(dt);
 
     // il busto compensa la rotazione delle gambe, così guarda sempre avanti:
     // la torsione è divisa tra le tre vertebre, come in un corpo vero
-    if (this.spineBones.length && Math.abs(this.turn) > 0.01) {
+    if (this.spineBones.length && Math.abs(this.turn) > 0.01 && !digging) {
       this.model.updateMatrixWorld(true);
       const share = [0.25, 0.35, 0.4];
       this.spineBones.forEach((b, i) => {
@@ -635,7 +686,55 @@ export class AnimatedHero {
     this.whirl.rotation.y += dt * 5;
     this.statusFx(dt);
     this.updateHeldRock(dt);
+    this.updateArmor(dt);
     this.updateFlash(dt);
+  }
+
+  /** Dig Dash: si tuffa verso dove sta andando, poi sotto terra resta solo il cumulo; ritorna true durante tuffo e risalita */
+  private updateDig(dt: number, fwd: number, side: number) {
+    if (this.digInT < 0 && this.digOutT < 0) return false;
+    if (Math.hypot(fwd, side) > 1) this.digYaw = Math.atan2(-side, fwd);
+    if (this.digInT >= 0) {
+      this.digInT += dt;
+      if (this.digInT >= DIG_IN && this.pivot.visible) this.pivot.visible = false;
+    }
+    if (this.digOutT >= 0) {
+      this.digOutT += dt;
+      if (this.digOutT >= DIG_OUT) this.digOutT = -1;
+    }
+    const m = this.mound;
+    if (m) {
+      m.visible = !this.pivot.visible;
+      if (m.visible) {
+        const grow = Math.min(1, (this.digInT - DIG_IN) / 0.08);
+        m.rotation.y = this.digYaw;
+        m.scale.set((1 + Math.sin(this.t * 31) * 0.08) * grow, (0.85 + Math.sin(this.t * 23) * 0.2) * grow, (1 + Math.sin(this.t * 27) * 0.06) * grow);
+      }
+    }
+    this.model.rotation.y = this.digYaw;
+    return true;
+  }
+
+  /** Metal Skin: l'armatura sale dai piedi alla testa e alla fine scende */
+  private updateArmor(dt: number) {
+    if (!this.armor.length) return;
+    const on = this.status.includes('a');
+    const before = this.armorReveal;
+    this.armorReveal = on ? Math.min(1, this.armorReveal + dt / 0.35) : Math.max(0, this.armorReveal - dt / 0.3);
+    for (const a of this.armor) a.visible = this.armorReveal > 0;
+    if (this.armorReveal <= 0 && before <= 0) return;
+    const h = STYLES[this.look.kind].height;
+    const y0 = this.root.getWorldPosition(new THREE.Vector3()).y;
+    this.armorU.uReveal.value = this.armorReveal;
+    this.armorU.uBaseY.value = y0;
+    this.armorU.uH.value = h;
+    // scintille metalliche lungo la linea che sale
+    const fx = fxRef;
+    if (fx && this.armorReveal > 0 && this.armorReveal < 1) {
+      const p = this.root.getWorldPosition(new THREE.Vector3());
+      p.y = y0 + this.armorReveal * (h + 0.3);
+      fx.emit({ pool: 'glow', count: 4, pos: p, spread: 0.45, speed: [1, 3], up: 0.2, life: [0.15, 0.3], size: [0.08, 0.16], color: 0xffffff, color2: 0xa8ffb0, gravity: 6, drag: 2 });
+    }
   }
 
   /** il masso segue la mano destra dalla presa fino al lancio */
@@ -645,11 +744,14 @@ export class AnimatedHero {
     if (this.rockT < 0) { r.visible = false; return; }
     this.rockT += dt;
     if (this.rockT >= SLAB_TIMING.release) { this.rockT = -1; r.visible = false; return; }
-    r.visible = this.rockT >= SLAB_TIMING.grab;
+    r.visible = this.rockT >= SLAB_TIMING.kick;
     if (!r.visible) return;
-    this.root.updateMatrixWorld(true);
-    const p = this.muzzle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.12, 0));
-    r.position.copy(this.root.worldToLocal(p));
-    r.rotation.set(this.rockT * 2, this.rockT * 3, 0);
+    // salita a parabola in 0,13 s, poi galleggia girando piano finché arriva il pugno
+    const k = Math.min(1, (this.rockT - SLAB_TIMING.kick) / 0.13);
+    const e = 1 - (1 - k) * (1 - k);
+    r.position.lerpVectors(SLAB_STOMP, SLAB_HIT, e);
+    r.position.y += Math.sin(k * Math.PI) * 0.15 + (k >= 1 ? Math.sin(this.rockT * 30) * 0.02 : 0);
+    r.scale.setScalar(0.5 + 0.5 * e);
+    r.rotation.set(this.rockT * 9 * (1.2 - e), this.rockT * 6, 0);
   }
 }

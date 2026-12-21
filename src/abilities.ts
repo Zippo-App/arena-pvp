@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Effects, Tweens, explosion, shockwave, warning, groundAt, type Element } from './fx';
-import { part } from './toon';
+import { part, toon } from './toon';
+import { fxGeo } from './fxmodels';
 import { SLAB_TIMING } from './models';
 import { PALETTE, type Arena } from './arena';
 
@@ -27,7 +28,8 @@ export interface AoeTarget {
 
 export const ABILITY = {
   // Oren
-  stomp: { radius: 6, damage: 85, push: 9, lift: 8 },
+  /** delay = quando le mani toccano terra nell'animazione */
+  stomp: { radius: 6, damage: 85, push: 9, lift: 8, delay: 0.3 },
   wall: { duration: 6, w: 5, h: 3.2, d: 0.9, dist: 3, kickSpeed: 22, kickDist: 24, kickDamage: 120 },
   metal: { duration: 4, reduction: 0.5 },
   rocktomp: { radius: 7, damage: 240, delay: 1.1, range: 45 },
@@ -50,6 +52,39 @@ export const ABILITY = {
 
 const fwdOf = (yaw: number) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
 
+/** crepe nel terreno: disegnate una volta su una tela, poi riusate (bianche, il colore lo dà il materiale) */
+const crackTex = (() => {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  let x = 4242;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  g.strokeStyle = '#fff';
+  g.lineCap = 'round';
+  const branch = (px: number, py: number, a: number, len: number, w: number) => {
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(px, py);
+    for (let i = 0; i < 6 && len > 4; i++) {
+      a += (rnd() - 0.5) * 0.7;
+      px += Math.cos(a) * len / 6; py += Math.sin(a) * len / 6;
+      g.lineTo(px, py);
+      if (rnd() < 0.3) { g.stroke(); branch(px, py, a + (rnd() - 0.5) * 1.6, len * 0.45, w * 0.6); g.lineWidth = w; g.beginPath(); g.moveTo(px, py); }
+    }
+    g.stroke();
+  };
+  for (let i = 0; i < 9; i++) branch(S / 2, S / 2, (i / 9) * Math.PI * 2 + rnd() * 0.4, S * (0.32 + rnd() * 0.16), 5);
+  const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.18);
+  grad.addColorStop(0, 'rgba(255,255,255,0.7)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const crackGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+const stoneMat = toon(PALETTE.stoneDark);
+
 interface Wall { id: number; box: THREE.Box3; mesh: THREE.Object3D; kicked: boolean }
 
 export class Abilities {
@@ -66,6 +101,54 @@ export class Abilities {
     /** invia agli altri un aggiornamento (posizione del tornado) */
     private send: (m: AbilityMsg) => void = () => {},
   ) {}
+
+  /** crepe nel terreno che compaiono di colpo e svaniscono piano */
+  private crack(p: THREE.Vector3, radius: number, life: number, yaw = Math.random() * 6.3) {
+    const g = groundAt(p);
+    const m = new THREE.Mesh(crackGeo, new THREE.MeshBasicMaterial({ map: crackTex, color: 0x2a1c12, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    m.position.copy(g).y += 0.03;
+    m.rotation.y = yaw;
+    m.scale.setScalar(radius);
+    this.scene.add(m);
+    this.tw.add(life, (k) => {
+      m.scale.setScalar(radius * Math.min(1, 0.6 + k * 8));
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (k < 0.7 ? 1 : (1 - k) / 0.3);
+    }, () => { this.scene.remove(m); (m.material as THREE.Material).dispose(); });
+  }
+
+  /** pezzi di roccia veri che volano, rimbalzano una volta e si rimpiccioliscono */
+  private debris(p: THREE.Vector3, n: number, size: number, speed: number, life = 1.1, dir?: THREE.Vector3) {
+    const floor = groundAt(p).y;
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(fxGeo('Chunk', i + Math.floor(Math.random() * 3)), stoneMat);
+      m.castShadow = true;
+      const s0 = size * (0.6 + Math.random() * 0.8);
+      m.scale.setScalar(s0);
+      m.position.copy(p).add(new THREE.Vector3((Math.random() - 0.5) * size * 0.6, Math.random() * size * 0.3, (Math.random() - 0.5) * size * 0.6));
+      const a = Math.random() * Math.PI * 2;
+      const v = new THREE.Vector3(Math.cos(a), 0.9 + Math.random() * 0.9, Math.sin(a)).multiplyScalar(speed * (0.5 + Math.random() * 0.6));
+      if (dir) v.addScaledVector(dir, speed * 0.8);
+      const spin = new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12);
+      this.scene.add(m);
+      let bounced = false;
+      let last = 0;
+      const dur = life * (0.7 + Math.random() * 0.5);
+      this.tw.add(dur, (k) => {
+        const dt = Math.max(0, (k - last) * dur);
+        last = k;
+        v.y -= 22 * dt;
+        m.position.addScaledVector(v, dt);
+        // il pezzo (scala 1 = raggio 0,14 m) si appoggia sul terreno
+        const rest = floor + s0 * 0.12;
+        if (m.position.y < rest) {
+          m.position.y = rest;
+          if (!bounced) { v.y = Math.abs(v.y) * 0.35; v.x *= 0.5; v.z *= 0.5; bounced = true; } else { v.set(0, 0, 0); spin.set(0, 0, 0); }
+        }
+        m.rotation.x += spin.x * dt; m.rotation.y += spin.y * dt; m.rotation.z += spin.z * dt;
+        m.scale.setScalar(s0 * (k < 0.7 ? 1 : (1 - k) / 0.3));
+      }, () => this.scene.remove(m));
+    }
+  }
 
   /** danno ad area con calo verso il bordo (100% al centro, 50% al bordo) */
   aoe(center: THREE.Vector3, radius: number, dmg: number, push: number, lift: number) {
@@ -160,30 +243,15 @@ export class Abilities {
       // --- Oren ---
       case 'slab': return this.slab(p);
       case 'stomp': {
-        const A = ABILITY.stomp;
-        shockwave(this.scene, this.tw, p, A.radius, 0x7be05a);
-        shockwave(this.scene, this.tw, p, A.radius * 0.7, PALETTE.sand, 0.35);
-        this.fx.burst('earth', up(p, 0.3), 2.2);
-        this.ring(p, 'earth', 28, 11);
-        this.fx.flash(up(p), 0x9cff6a, 30, 0.3);
-        this.fx.shake(0.45, p);
-        const g = groundAt(p);
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          const spike = part(new THREE.ConeGeometry(0.45, 1.6, 5), PALETTE.stoneDark, 0.04);
-          const r = 2.2 + Math.random() * 1.5;
-          spike.position.set(p.x + Math.cos(a) * r, g.y - 1, p.z + Math.sin(a) * r);
-          spike.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4);
-          this.scene.add(spike);
-          this.tw.add(0.7, (k) => (spike.position.y = g.y - 0.9 + Math.sin(Math.min(1, k * 2.2) * Math.PI) * 1.3 - (k > 0.5 ? (k - 0.5) * 2 : 0)), () => this.scene.remove(spike));
-        }
-        if (owned) this.aoe(p, A.radius, A.damage, A.push, A.lift);
+        // l'onda parte quando le mani sbattono a terra
+        this.tw.add(ABILITY.stomp.delay, () => {}, () => this.seismic(p, owned));
         return;
       }
       case 'wall': return this.wall(p, m.y ?? 0, m.i ?? 0);
       case 'wallkick': return this.wallKick(m.i ?? 0, m.y ?? 0, owned);
       case 'metal':
-        this.fx.burst('earth', up(p), 1.2);
+        // l'armatura sale dai piedi (vedi AnimatedHero.updateArmor): qui solo terra ai piedi e scintille di metallo
+        this.fx.burst('earth', up(p, 0.15), 0.6);
         this.fx.emit({ pool: 'glow', count: 26, pos: up(p, 0.3), spread: 0.8, speed: [1, 3], up: 1, life: [0.4, 0.8], size: [0.15, 0.3], color: 0xffffff, color2: 0xa8b0c0, gravity: -2, drag: 1 });
         this.fx.flash(up(p, 1.2), 0xd8e0ff, 25, 0.4);
         return;
@@ -236,18 +304,62 @@ export class Abilities {
     }
   }
 
-  /** Rock Slab: un masso si stacca dal terreno e sale fino alla mano di Oren */
+  /** Rock Slab: il piede pesta il suolo (la roccia salta su, la porta l'eroe) e il pugno la scaglia */
   private slab(p: THREE.Vector3) {
     const ground = groundAt(p);
-    const r = part(new THREE.DodecahedronGeometry(0.3), 0x8a7458, 0.03);
-    r.position.copy(ground).setY(ground.y - 0.3);
-    this.scene.add(r);
-    this.fx.decal(ground, 0x2a1a14, 0.5, 2.5);
-    this.fx.burst('earth', ground.clone().setY(ground.y + 0.1), 0.7);
-    this.tw.add(SLAB_TIMING.grab, (k) => {
-      r.position.y = ground.y - 0.3 + 1.6 * (1 - (1 - k) * (1 - k));
-      r.rotation.set(k * 2, k * 4, k);
-    }, () => this.scene.remove(r));
+    this.tw.add(SLAB_TIMING.kick, () => {}, () => {
+      this.crack(ground, 0.9, 1.6);
+      this.fx.decal(ground, 0x2a1a14, 0.45, 2);
+      this.fx.burst('earth', ground.clone().setY(ground.y + 0.1), 0.5);
+      this.debris(ground.clone().setY(ground.y + 0.1), 4, 0.6, 3, 0.7);
+      this.fx.shake(0.06, ground);
+    });
+    // il pugno colpisce la roccia: schegge e polvere
+    this.tw.add(SLAB_TIMING.release, () => {}, () => {
+      const hit = ground.clone().setY(ground.y + 1.45);
+      this.fx.emit({ pool: 'solid', count: 8, pos: hit, spread: 0.2, speed: [3, 7], up: 0.3, life: [0.3, 0.55], size: [0.06, 0.12], color: 0x8a7458, gravity: 16 });
+      this.fx.emit({ pool: 'smoke', count: 4, pos: hit, spread: 0.2, speed: [1, 2], life: [0.3, 0.5], size: [0.4, 0.6], grow: 1.8, color: 0xc8b08a, alpha: 0.5, drag: 3 });
+      this.fx.emit({ pool: 'glow', count: 1, pos: hit, life: [0.12, 0.12], size: [0.9, 0.9], grow: 1.4, color: 0xfff2c8, alpha: 0.5 });
+    });
+  }
+
+  /** Stomping Ground: crepa, onde di spuntoni che corrono verso l'esterno, polvere */
+  private seismic(p: THREE.Vector3, owned: boolean) {
+    const A = ABILITY.stomp;
+    const g = groundAt(p);
+    this.crack(g, A.radius * 0.95, 2.2);
+    shockwave(this.scene, this.tw, p, A.radius, 0x7be05a, 0.4);
+    shockwave(this.scene, this.tw, p, A.radius * 0.7, PALETTE.sand, 0.3);
+    this.fx.burst('earth', g.clone().setY(g.y + 0.3), 2);
+    this.ring(p, 'earth', 28, 11);
+    this.fx.flash(g.clone().setY(g.y + 1), 0x9cff6a, 26, 0.3);
+    this.fx.shake(0.5, p);
+    this.debris(g.clone().setY(g.y + 0.2), 6, 1.0, 5);
+    // tre anelli di spuntoni, uno dopo l'altro: l'onda sismica si vede correre verso l'esterno
+    const rings: [number, number, number][] = [[1.7, 6, 1.0], [3.4, 9, 0.85], [5.1, 12, 0.7]];
+    rings.forEach(([r, n, h], ri) => this.tw.add(0.001 + ri * 0.07, () => {}, () => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + ri * 0.4 + (Math.random() - 0.5) * 0.3;
+        const base = groundAt(new THREE.Vector3(g.x + Math.cos(a) * r, g.y, g.z + Math.sin(a) * r));
+        const spike = new THREE.Mesh(fxGeo('Spike', i + ri), stoneMat);
+        spike.castShadow = true;
+        const sc = h * (0.7 + Math.random() * 0.5);
+        spike.scale.setScalar(sc);
+        // inclinati verso l'esterno: l'asse Y del modello punta in alto e un po' in fuori
+        spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(a) * 0.45, 1, Math.sin(a) * 0.45).normalize());
+        spike.rotateY(Math.random() * 6);
+        spike.position.copy(base);
+        this.scene.add(spike);
+        this.fx.emit({ pool: 'solid', count: 2, pos: base.clone().setY(base.y + 0.1), spread: 0.3, speed: [2, 4], up: 0.8, life: [0.4, 0.6], size: [0.1, 0.2], color: 0x7a6650, gravity: 18 });
+        const sink = 1.7 * sc;
+        this.tw.add(0.75, (k) => {
+          // esce di scatto, resta un attimo, rientra
+          const out = k < 0.15 ? Math.sin((k / 0.15) * Math.PI / 2) : k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+          spike.position.y = base.y - sink + sink * out;
+        }, () => this.scene.remove(spike));
+      }
+    }));
+    if (owned) this.aoe(p, A.radius, A.damage, A.push, A.lift);
   }
 
   /** globo che si carica in un punto (palla di fuoco, saetta, maledizione) */
@@ -435,9 +547,10 @@ export class Abilities {
     const A = ABILITY.wall;
     const alongX = Math.abs(Math.sin(yaw)) < 0.5; // muro perpendicolare alla direzione di sguardo
     const w = alongX ? A.w : A.d, d = alongX ? A.d : A.w;
-    const mesh = part(new THREE.BoxGeometry(w, A.h, d), PALETTE.stoneDark, 0.05);
-    const top = part(new THREE.BoxGeometry(w + 0.2, 0.3, d + 0.2), 0x6c7f5a, 0.03);
-    top.position.y = A.h / 2;
+    // colonne di roccia (modello di Blender, 5 x 3,2 x 0,9 con la base a terra): centrate come il riquadro delle collisioni
+    const shape = (g: THREE.BufferGeometry) => { const c = g.clone().translate(0, -A.h / 2, 0); return alongX ? c : c.rotateY(Math.PI / 2); };
+    const mesh = part(shape(fxGeo('Wall')), PALETTE.stoneDark, 0.04);
+    const top = part(shape(fxGeo('WallMoss')), 0x6c7f5a, 0.03);
     mesh.add(top);
     mesh.position.set(p.x, p.y - A.h / 2, p.z);
     this.scene.add(mesh);
@@ -447,18 +560,29 @@ export class Abilities {
     const entry: Wall = { id, box, mesh, kicked: false };
     this.walls.push(entry);
     this.fx.burst('earth', p.clone().setY(p.y + 0.3), 1.5);
-    this.fx.shake(0.15, p);
+    this.fx.shake(0.2, p);
     shockwave(this.scene, this.tw, p, 3, PALETTE.sand, 0.3);
-    // si alza mentre l'eroe si rialza
+    // spaccatura nel terreno lungo la base del muro
+    const side = alongX ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+    for (const o of [-1.6, 0, 1.6]) this.crack(p.clone().addScaledVector(side, o), 1.5, A.duration * 0.5, alongX ? 0 : Math.PI / 2);
+    // si alza a scatti mentre l'eroe si rialza: trema, butta su terra e sassi
+    const base = p.y - A.h / 2;
     this.tw.add(0.5, (k) => {
-      mesh.position.y = p.y - A.h / 2 + A.h * (1 - (1 - k) * (1 - k));
-      if (Math.random() < 0.5) this.fx.emit({ pool: 'solid', count: 2, pos: p.clone().setY(p.y + 0.1), spread: w / 2 + d / 2, speed: [2, 4], up: 0.9, life: [0.4, 0.7], size: [0.12, 0.24], color: 0x7a6650, gravity: 18 });
-    });
+      const e = 1 - (1 - k) * (1 - k);
+      mesh.position.y = base + A.h * e;
+      const j = (1 - k) * 0.05;
+      mesh.position.x = p.x + (Math.random() - 0.5) * j;
+      mesh.position.z = p.z + (Math.random() - 0.5) * j;
+      const along = p.clone().addScaledVector(side, (Math.random() - 0.5) * A.w).setY(p.y + 0.1);
+      this.fx.emit({ pool: 'solid', count: 3, pos: along, spread: 0.3, speed: [2, 5], up: 0.9, life: [0.4, 0.7], size: [0.12, 0.26], color: 0x7a6650, gravity: 18 });
+      this.fx.emit({ pool: 'smoke', count: 1, pos: along, spread: 0.4, speed: [0.8, 2], up: 0.4, life: [0.6, 1], size: [0.8, 1.2], grow: 2, color: 0xc8b08a, alpha: 0.5, drag: 2.5 });
+    }, () => { mesh.position.set(p.x, base + A.h, p.z); this.debris(p.clone().setY(p.y + 0.2), 5, 1, 3, 0.8); });
     this.tw.add(A.duration, () => {}, () => {
       if (!this.walls.includes(entry) || entry.kicked) return;
       this.removeWall(entry);
       this.scene.add(mesh);
       this.fx.impact(mesh.position, PALETTE.stoneDark, 20);
+      this.debris(p.clone().setY(p.y + 1), 6, 1.6, 3, 0.9);
       this.tw.add(0.3, (k) => (mesh.position.y = p.y + A.h / 2 - A.h * k), () => this.scene.remove(mesh));
     });
   }
@@ -477,6 +601,7 @@ export class Abilities {
     const hit = new Set<THREE.Vector3>();
     this.fx.burst('earth', start.clone(), 1.5);
     this.fx.shake(0.25, start);
+    this.crack(start.clone().setY(start.y - ABILITY.wall.h / 2), 1.6, 1.5);
     let done = false;
     const end = () => {
       if (done) return;
@@ -484,6 +609,7 @@ export class Abilities {
       this.walls.splice(this.walls.indexOf(w), 1);
       this.scene.remove(w.mesh);
       this.fx.burst('earth', w.mesh.position.clone(), 2.5);
+      this.debris(w.mesh.position.clone(), 12, 2.2, 6, 1.3, f);
       this.fx.shake(0.3, w.mesh.position);
     };
     const time = A.kickDist / A.kickSpeed;
@@ -513,23 +639,41 @@ export class Abilities {
     p = groundAt(p);
     const A = ABILITY.rocktomp;
     warning(this.scene, this.tw, p, A.radius, 0x7be05a, A.delay);
-    const rock = part(new THREE.DodecahedronGeometry(2.2), PALETTE.stoneDark, 0.08);
-    const moss = part(new THREE.DodecahedronGeometry(1.2), 0x6c7f5a, 0.04);
-    moss.position.set(0.8, 1.2, 0.3);
-    rock.add(moss);
+    // macigno scolpito in Blender, con il suo cappello di muschio
+    const rock = part(fxGeo('Boulder'), PALETTE.stoneDark, 0.08);
+    rock.add(part(fxGeo('BoulderMoss'), 0x6c7f5a, 0.04));
     this.scene.add(rock);
+    // ombra che si allarga mentre cade
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    shadow.position.copy(p).y += 0.04;
+    this.scene.add(shadow);
+    const spin = new THREE.Vector3(Math.random() - 0.5, 1, Math.random() - 0.5).normalize();
     this.tw.add(A.delay, (k) => {
       rock.position.set(p.x, p.y + 2 + 28 * (1 - k * k), p.z);
-      rock.rotation.set(k * 4, k * 3, 0);
+      rock.setRotationFromAxisAngle(spin, k * 3);
+      shadow.scale.setScalar(0.6 + 2.2 * k * k);
+      (shadow.material as THREE.MeshBasicMaterial).opacity = 0.45 * k;
       this.fx.trail('earth', rock.position, new THREE.Vector3(0, -1, 0), 1.2, 1 / 60);
       this.fx.trail('fire', rock.position.clone().setY(rock.position.y - 1.5), new THREE.Vector3(0, -1, 0), 0.5 * k, 1 / 60);
     }, () => {
+      this.scene.remove(shadow);
       explosion(this.scene, this.tw, this.fx, p.clone().setY(p.y + 1), A.radius, 0xb59a74, 'earth');
       this.ring(p, 'earth', 36, 14);
       this.fx.shake(0.8, p);
       shockwave(this.scene, this.tw, p, A.radius + 2, 0x7be05a, 0.5);
+      this.crack(p, A.radius * 1.05, 3.5);
+      this.fx.decal(p, 0x2a1a10, A.radius * 0.45, 3.5);
       if (owned) this.aoe(p, A.radius, A.damage, 7, 10);
-      this.tw.add(0.6, (k) => rock.scale.setScalar(1 - k), () => this.scene.remove(rock));
+      // il macigno si spacca: pezzi grossi che volano e uno spuntone di roccia al centro
+      this.scene.remove(rock);
+      this.debris(p.clone().setY(p.y + 1.2), 12, 2.2, 8, 1.6);
+      this.debris(p.clone().setY(p.y + 0.4), 10, 1.2, 5, 1.2);
+      const stub = part(fxGeo('Boulder'), PALETTE.stoneDark, 0.06);
+      stub.add(part(fxGeo('BoulderMoss'), 0x6c7f5a, 0.03));
+      stub.scale.set(0.55, 0.35, 0.55);
+      stub.position.copy(p);
+      this.scene.add(stub);
+      this.tw.add(2.4, (k) => { stub.position.y = p.y - (k > 0.7 ? (k - 0.7) / 0.3 : 0) * 1.4; }, () => this.scene.remove(stub));
     });
   }
 

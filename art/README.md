@@ -1,0 +1,22 @@
+# Sorgenti grafiche (Blender)
+
+File da aprire e modificare in Blender (versione 4.2 o più recente). Il gioco non li legge: usa i `.glb` esportati in `public/models/`.
+
+| File | Cosa contiene | Diventa |
+|---|---|---|
+| `heroes/oren.blend` | Oren con tutte le sue animazioni (azioni `Oren_Slab`, `Oren_Stomp`, `Oren_Wall`, `Oren_WallKick`, `Oren_Metal`, `Oren_DigIn`, `Oren_DigOut`, `Oren_RockTomp`) | animazioni dentro `public/models/heroes/oren.glb` |
+| `fx/oren-fx.blend` | modelli degli effetti: `Rock`, `Chunk0-2`, `Spike0-1`, `Boulder`, `BoulderMoss`, `Wall`, `WallMoss`, `Mound` | `public/models/fx/oren-fx.glb` |
+
+## Script
+
+In `scripts/` ci sono gli script Python con cui sono stati creati (si lanciano con il Blender di riga di comando o con il modulo `bpy`):
+
+- `posekit.py`: piccolo kit per costruire le pose con rotazioni negli assi del mondo (Oren guarda verso −Y, la sua destra è −X).
+- `anims.py`: tutte le animazioni di Oren, posa per posa, con i tempi in secondi.
+- `fxassets.py`: i modelli degli effetti.
+
+I percorsi negli script sono quelli della macchina dove sono stati eseguiti: cambiali prima di rilanciarli.
+
+## Rimettere le animazioni nel gioco
+
+Le animazioni nuove si esportano da Blender (glTF, modalità "Actions") e si aggiungono a `oren.glb` per nome, lasciando intatto il modello. Nel codice si scelgono in `src/models.ts` (`HERO_ANIM.earth`).

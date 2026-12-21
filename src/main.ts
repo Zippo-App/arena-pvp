@@ -19,6 +19,7 @@ import { HEROES, SPECIAL_SHOTS, ULT_DAMAGE, ROUND_TIME, dps, type ShotDef, type 
 import { Abilities, ABILITY, type AbilityMsg, type AoeTarget } from './abilities';
 import { pointBlocked } from './physics';
 import { loadModels, setAvatarFx, SLAB_TIMING } from './models';
+import { loadFxModels } from './fxmodels';
 
 // --- Renderer e scena ---
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -246,6 +247,7 @@ const showLoad = () => (menuMsg.textContent = `Caricamento di eroi e arena… ${
 Promise.all([
   loadModels((k) => { loadK[0] = k; showLoad(); }).catch((e) => console.error('Modelli 3D non caricati, uso quelli semplici', e)),
   loadArena(arena, (k) => { loadK[1] = k; showLoad(); }).then(() => setGround(arena.solids.slice())).catch((e) => console.error('Arena non caricata', e)),
+  loadFxModels().catch((e) => console.error('Modelli degli effetti non caricati, uso forme semplici', e)),
 ])
   .finally(() => {
     for (const b of menuButtons) b.disabled = false;

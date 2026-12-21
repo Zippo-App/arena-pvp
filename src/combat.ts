@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fxGeo } from './fxmodels';
 import { part, toon } from './toon';
 import { PALETTE } from './arena';
 import { Effects } from './fx';
@@ -99,7 +100,6 @@ export class Projectiles {
   private list: Projectile[] = [];
   private ray = new THREE.Raycaster();
   private geo = new THREE.SphereGeometry(1, 10, 8);
-  private rock = new THREE.DodecahedronGeometry(1.1, 0);
   private tmp = new THREE.Vector3();
   /** chiamata quando un colpo esplosivo esplode (per tutti, owned indica se è nostro) */
   onExplode: (p: THREE.Vector3, def: ShotDef, owned: boolean) => void = () => {};
@@ -116,8 +116,9 @@ export class Projectiles {
     let glowOpacity = 0.4;
     switch (def.shape) {
       case 'rock':
-        mesh = new THREE.Mesh(this.rock, toon(0x8a7458));
-        mesh.scale.setScalar(def.size);
+        // la stessa roccia scolpita che Oren colpisce col pugno (raggio 0,32 m)
+        mesh = new THREE.Mesh(fxGeo('Rock'), toon(0x8a7458));
+        mesh.scale.setScalar((def.size * 1.1) / 0.32);
         glowOpacity = 0;
         break;
       case 'bubble':
