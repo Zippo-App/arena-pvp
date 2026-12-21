@@ -66,7 +66,7 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
-Arena: modello dipinto a mano fornito dal proprietario del progetto (valle con rovine circondata da montagne), alleggerito da 200 MB a ~9 MB e scalato alle dimensioni di gioco (`public/models/arena.glb`). Le collisioni usano una griglia precalcolata dal modello (`public/models/arena-grid.bin`, letta da `src/terrain.ts`): le montagne fanno da confine.
+Arena: modello dipinto a mano fornito dal proprietario del progetto (valle circondata da montagne), rielaborato in Blender (vedi `art/README.md`): interno dettagliato e versanti esterni alleggeriti, tempio a gradoni al centro, meno collinette, scalinate verso gli altipiani. Sopra il colore dipinto il gioco stende una grana nitida di roccia, erba e terra proiettata dai tre assi (`src/arenadetail.ts`), più ciuffi d'erba, fiori e sassi (`public/models/arena-details.glb`). Le collisioni usano una griglia precalcolata dal modello (`public/models/arena-grid.bin`, letta da `src/terrain.ts`): le montagne fanno da confine.
 
 Eroi (Oren, Ignis, Bree, Koralia): modelli in stile dipinto a mano forniti dal proprietario del progetto, ognuno con il suo scheletro (ossa Mixamo) e le sue animazioni (corsa, camminata e una per abilità), alleggeriti a ~1,2 MB in `public/models/heroes/`. Quale animazione usa ogni abilità (e da che punto parte) è definito in `HERO_ANIM` in `src/models.ts`.
 
@@ -93,6 +93,7 @@ Poi apri l'indirizzo che compare nel terminale.
 |---|---|
 | `src/main.ts` | Avvio del gioco e ciclo principale |
 | `src/arena.ts` | Caricamento del modello dell'arena, punti di partenza e palette |
+| `src/arenadetail.ts` | Grana nitida dell'arena (shader triplanare), erba che ondeggia |
 | `src/terrain.ts` | Collisioni con il terreno dell'arena (griglia a strati) |
 | `src/player.ts` | Movimento del giocatore, salto e schivata |
 | `src/camera.ts` | Telecamera sopra la spalla e mira |

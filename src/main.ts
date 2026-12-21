@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildArena, loadArena, PALETTE } from './arena';
+import { tickArenaDetail } from './arenadetail';
 import { makeSky, Birds } from './sky';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -1264,6 +1265,7 @@ function frame(time?: number) {
   tickFire(dt);
   tweens.update(dt);
   crystal.rotation.y += dt * 0.8;
+  tickArenaDetail(t);
   crystal.position.y = crystal.userData.baseY + Math.sin(t * 1.5) * 0.25;
   hud.update(dt);
   input.endFrame();

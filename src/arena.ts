@@ -5,6 +5,7 @@ import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { toon } from './toon';
 import { Terrain } from './terrain';
 import { setTerrain } from './physics';
+import { applyArenaDetail, loadDetailTextures, setupDetails } from './arenadetail';
 
 // i raggi (mira, telecamera, colpi) contro il modello dell'arena passano da un albero di box: molto più veloci
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -47,10 +48,10 @@ export interface Arena {
  */
 export function buildArena(): Arena {
   const group = new THREE.Group();
-  // cristallo teal sospeso sopra le rovine centrali (solo decorazione)
+  // cristallo teal sospeso sopra l'altare del tempio centrale (solo decorazione)
   const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.9), toon(PALETTE.teal, { emissive: PALETTE.teal, emissiveIntensity: 0.8 }));
-  crystal.position.set(0, 9, 0);
-  crystal.userData.baseY = 9;
+  crystal.position.set(1, 6, 0);
+  crystal.userData.baseY = 6;
   crystal.name = 'crystal';
   group.add(crystal);
   const light = new THREE.PointLight(PALETTE.teal, 25, 14, 2);
@@ -77,9 +78,12 @@ export function buildArena(): Arena {
 /** carica il modello dell'arena e la griglia delle collisioni; onProgress da 0 a 1 */
 export async function loadArena(arena: Arena, onProgress: (k: number) => void) {
   const base = import.meta.env.BASE_URL + 'models/';
-  const [gltf, grid] = await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'arena.glb', (e) => { if (e.total) onProgress(e.loaded / e.total); }),
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const [gltf, details, grid] = await Promise.all([
+    loader.loadAsync(base + 'arena.glb', (e) => { if (e.total) onProgress(e.loaded / e.total); }),
+    loader.loadAsync(base + 'arena-details.glb'),
     fetch(base + 'arena-grid.bin').then((r) => r.arrayBuffer()),
+    loadDetailTextures(base + 'arena-detail/'),
   ]);
   gltf.scene.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -90,9 +94,14 @@ export async function loadArena(arena: Arena, onProgress: (k: number) => void) {
     const mat = m.material as THREE.MeshStandardMaterial;
     mat.roughness = Math.max(mat.roughness, 0.85);
     mat.metalness = 0;
+    // l'interno dell'arena riceve la grana nitida; i versanti esterni delle montagne no (non si vedono da dentro)
+    if (mat.name === 'ArenaNear') applyArenaDetail(mat);
     arena.solids.push(m);
   });
   arena.group.add(gltf.scene);
+  // ciuffi d'erba, fiori e sassi: solo decorazione (niente collisioni né raggi)
+  setupDetails(details.scene);
+  arena.group.add(details.scene);
   arena.terrain = new Terrain(grid);
   setTerrain(arena.terrain);
   for (const s of arena.spawns) s.y = arena.terrain.floor(s.x, s.z);
