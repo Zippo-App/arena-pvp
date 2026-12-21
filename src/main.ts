@@ -20,6 +20,7 @@ import { Abilities, ABILITY, type AbilityMsg, type AoeTarget } from './abilities
 import { pointBlocked } from './physics';
 import { loadModels, setAvatarFx, SLAB_TIMING } from './models';
 import { loadFxModels } from './fxmodels';
+import { tickFire } from './firefx';
 
 // --- Renderer e scena ---
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -777,6 +778,7 @@ function aoeTargets(): AoeTarget[] {
 const abilities = new Abilities(scene, fx, tweens, arena, aoeTargets, dealt, (m) => net?.sendAbility(m));
 shots.onExplode = (p, def, owned) => {
   explosion(scene, tweens, fx, p, def.aoe!.radius, def.color, def.el);
+  if (def.el === 'fire') abilities.scorch(p, def.aoe!.radius * 0.7);
   if (owned) abilities.aoe(p, def.aoe!.radius, def.aoe!.damage, 6, 5);
 };
 
@@ -1259,6 +1261,7 @@ function frame(time?: number) {
   }
 
   fx.update(dt);
+  tickFire(dt);
   tweens.update(dt);
   crystal.rotation.y += dt * 0.8;
   crystal.position.y = crystal.userData.baseY + Math.sin(t * 1.5) * 0.25;

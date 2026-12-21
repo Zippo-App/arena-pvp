@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeroKind, HeroLook } from './character';
 import type { Effects } from './fx';
 import { fxGeo } from './fxmodels';
+import { fireMaterial } from './firefx';
 
 /**
  * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): ogni file contiene il modello,
@@ -31,6 +32,7 @@ const UPPER = /^(mixamorigSpine[12]|mixamorigNeck|mixamorigHead|headfront|mixamo
 const B = {
   hips: 'mixamorigHips', spine: ['mixamorigSpine', 'mixamorigSpine1', 'mixamorigSpine2'], head: 'mixamorigHead',
   handR: 'mixamorigRightHand', handL: 'mixamorigLeftHand', armR: 'mixamorigRightArm', armL: 'mixamorigLeftArm',
+  footL: 'mixamorigLeftFoot', footR: 'mixamorigRightFoot',
 };
 
 let heroes: Record<HeroKind, GLTF> | null = null;
@@ -120,7 +122,7 @@ type Overlay = 'flinch';
  * scale = velocità; full = tutto il corpo (altrimenti solo busto e braccia);
  * mirrorFrom = per i colpi alternati, la seconda volta parte da qui (l'altra mano).
  */
-type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; from?: number; mirrorFrom?: number };
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; from?: number; mirrorFrom?: number; hold?: boolean };
 
 /** Rock Slab: quando il piede pesta il suolo (la roccia salta su) e quando il pugno la colpisce (secondi dall'inizio) */
 export const SLAB_TIMING = { kick: 0.2, release: 0.43 };
@@ -135,6 +137,8 @@ interface HeroAnims {
   /** clip usata durante gli scatti (schivata) */
   dash?: string;
   dashFrom?: number;
+  /** posa in volo durante la meteora (al posto di 'Air') */
+  meteorFly?: string;
   abilities: Record<string, AnimSpec>;
 }
 
@@ -152,14 +156,17 @@ const HERO_ANIM: Record<HeroKind, HeroAnims> = {
     },
   },
   fire: {
-    dash: 'Lean_Forward_Sprint',
+    // animazioni fatte in Blender apposta per Ignis (sorgente: art/heroes/ignis.blend)
+    dash: 'Ignis_Dash',
+    meteorFly: 'Ignis_MeteorFly',
     abilities: {
-      wisp: { clip: 'Skill_02', from: 0.1, len: 0.4, scale: 1.6 },
-      flame: { clip: 'mage_soell_cast_5', from: 2, len: 0.25, scale: 1 },
-      fbcharge: { clip: 'Charged_Spell_Cast_1', from: 0.9, len: 0.4, scale: 1 },
-      fireball: { clip: 'Charged_Spell_Cast_1', from: 2, len: 0.6, scale: 1.8 },
-      pillar: { clip: 'mage_soell_cast', from: 0.3, len: 0.55, scale: 1.5 },
-      meteorup: { clip: 'Jump_and_Slam_Back_Down', from: 0.3, len: 0.6, scale: 1.2, full: true },
+      wisp: { clip: 'Ignis_Wisp', len: 0.4, scale: 1 },
+      // il lanciafiamme richiama l'animazione a ogni soffio: la posa resta, non riparte
+      flame: { clip: 'Ignis_Flame', len: 0.25, scale: 1, full: true, hold: true },
+      fbcharge: { clip: 'Ignis_FbCharge', len: 0.45, scale: 1 },
+      fireball: { clip: 'Ignis_Fireball', len: 0.6, scale: 1 },
+      pillar: { clip: 'Ignis_Pillar', len: 0.55, scale: 1 },
+      meteorup: { clip: 'Ignis_MeteorUp', len: 0.6, scale: 1, full: true },
     },
   },
   air: {
@@ -239,6 +246,11 @@ export class AnimatedHero {
   private digOutT = -1;
   private digYaw = 0;
   private mound: THREE.Mesh | null = null;
+  /** Ignis: palla di fuoco in carica nella mano destra, getti sotto i piedi, guscio della meteora */
+  private fireOrb: THREE.Group | null = null;
+  private orbT = -1;
+  private jets: THREE.Mesh[] = [];
+  private comet: THREE.Group | null = null;
 
   constructor(public look: HeroLook) {
     const kind = look.kind;
@@ -299,6 +311,32 @@ export class AnimatedHero {
       this.mound.receiveShadow = true;
       this.mound.visible = false;
       this.root.add(this.mound);
+    }
+    if (kind === 'fire') {
+      // palla di fuoco che cresce nella mano durante la carica
+      this.fireOrb = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14), fireMaterial({ speed: 2.5, scale: [5, 3], fadeEnd: 0.05, fadeStart: 0.05 }));
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 10), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
+      this.fireOrb.add(core, glow);
+      this.fireOrb.visible = false;
+      this.root.add(this.fireOrb);
+      // getti di fuoco sotto i piedi (Rocket Dash): coni con la punta in giù
+      for (let i = 0; i < 2; i++) {
+        const jet = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 14, 1, true).translate(0, -0.45, 0).rotateX(Math.PI), fireMaterial({ speed: -3, scale: [4, 2.5], fadeEnd: 0.6 }));
+        jet.visible = false;
+        this.root.add(jet);
+        this.jets.push(jet);
+      }
+      // guscio di fuoco attorno al corpo durante la meteora (segue l'inclinazione del corpo)
+      this.comet = new THREE.Group();
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.75, 24, 16), fireMaterial({ speed: -2.2, scale: [7, 3], fadeEnd: 0.15, fadeStart: 0.35, opacity: 0.9 }));
+      shell.scale.set(1, 1.7, 1);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 10), new THREE.MeshBasicMaterial({ color: 0xff6a20, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
+      halo.scale.set(1, 1.6, 1);
+      this.comet.add(shell, halo);
+      this.comet.position.y = 0.15;
+      this.comet.visible = false;
+      this.pivot.add(this.comet);
     }
     model.scale.setScalar(s);
     model.position.y = -1 - box.min.y * s;
@@ -408,6 +446,13 @@ export class AnimatedHero {
     if (kind === 'base') kind = this.look.kind === 'earth' ? 'slab' : this.look.kind === 'fire' ? 'wisp' : 'base-' + this.look.kind;
     const spec = this.anims.abilities[kind];
     if (!spec) return;
+    if (spec.hold && (spec.full ? this.legsName === spec.clip && this.fullOnceT > 0 : this.upperName === spec.clip && this.upperOnceT > 0)) {
+      if (spec.full) this.fullOnceT = spec.len;
+      this.upperOnceT = spec.len;
+      return;
+    }
+    if (kind === 'fbcharge') this.orbT = 0;
+    if (kind === 'fireball') this.orbT = -1;
     if (kind === 'slab') this.rockT = 0;
     if (kind === 'metal') this.armorReveal = 0;
     // colpi alternati: la seconda volta parte dal punto della clip in cui colpisce l'altra mano
@@ -630,7 +675,7 @@ export class AnimatedHero {
     // inclinazione durante gli scatti, nella direzione del movimento
     const leaning = /[rbsm]/.test(this.status);
     const len = Math.hypot(fwd, side) || 1;
-    const tx = leaning ? (fwd / len) * (this.status.includes('m') ? 0.9 : /[rs]/.test(this.status) ? 0.12 : 0.45) : 0;
+    const tx = leaning ? (fwd / len) * (this.status.includes('m') ? 0.9 : this.status.includes('r') ? 0.4 : this.status.includes('s') ? 0.12 : 0.45) : 0;
     const tz = leaning ? (-side / len) * 0.45 : 0;
     this.lean.x += (tx - this.lean.x) * Math.min(1, dt * 12);
     this.lean.y += (tz - this.lean.y) * Math.min(1, dt * 12);
@@ -641,6 +686,7 @@ export class AnimatedHero {
       let legs = 'Idle';
       let scale = 1;
       if (/[rbs]/.test(this.status) && this.anims.dash) legs = this.anims.dash;
+      else if (this.status.includes('m') && this.anims.meteorFly) legs = this.anims.meteorFly;
       else if (leaning || !grounded) legs = 'Air';
       else if (speed > 0.6) {
         if (fwd < -0.5) {
@@ -687,7 +733,54 @@ export class AnimatedHero {
     this.statusFx(dt);
     this.updateHeldRock(dt);
     this.updateArmor(dt);
+    this.updateFire(dt);
     this.updateFlash(dt);
+  }
+
+  /** Ignis: palla di fuoco in mano, getti sotto i piedi, guscio della meteora */
+  private updateFire(dt: number) {
+    if (!this.fireOrb) return;
+    const fx = fxRef;
+    this.root.updateMatrixWorld(true);
+    // carica della palla di fuoco: cresce nella mano destra, le scintille ci volano dentro
+    if (this.orbT >= 0) {
+      this.orbT += dt;
+      if (this.orbT > 0.7) this.orbT = -1;
+    }
+    this.fireOrb.visible = this.orbT >= 0;
+    if (this.fireOrb.visible) {
+      const k = Math.min(1, this.orbT / 0.4);
+      const hand = this.muzzle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.18, 0));
+      this.fireOrb.position.copy(this.root.worldToLocal(hand.clone()));
+      this.fireOrb.scale.setScalar(0.15 + 0.85 * k * k);
+      this.fireOrb.rotation.y += dt * 6;
+      if (fx) {
+        const from = hand.clone().add(new THREE.Vector3().randomDirection().multiplyScalar(0.9));
+        fx.emit({ pool: 'glow', count: 2, pos: from, vel: hand.clone().sub(from).multiplyScalar(4), life: [0.18, 0.25], size: [0.08, 0.14], color: 0xffd26a, color2: 0xff5a10 });
+      }
+    }
+    // Rocket Dash: fuoco sotto i piedi, rivolto all'indietro rispetto allo scatto
+    const rocket = this.status.includes('r');
+    const feet = [this.bone(B.footL), this.bone(B.footR)];
+    this.jets.forEach((jet, i) => {
+      jet.visible = rocket && !!feet[i];
+      if (!jet.visible) return;
+      const fp = feet[i]!.getWorldPosition(new THREE.Vector3());
+      jet.position.copy(this.root.worldToLocal(fp));
+      // la destra dell'eroe è -X nel suo riferimento: dietro = (side, 0, -fwd)
+      const back = new THREE.Vector3(this.vel.x, 0, -this.vel.y).normalize().multiplyScalar(0.8);
+      jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(back.x, -1, back.z).normalize());
+      jet.scale.set(1, 0.85 + Math.sin(this.t * 50 + i * 2) * 0.25, 1);
+    });
+    // meteora: guscio di fuoco
+    if (this.comet) {
+      const on = this.status.includes('m');
+      this.comet.visible = on;
+      if (on) {
+        this.comet.rotation.y += dt * 4;
+        this.comet.scale.setScalar(1 + Math.sin(this.t * 30) * 0.05);
+      }
+    }
   }
 
   /** Dig Dash: si tuffa verso dove sta andando, poi sotto terra resta solo il cumulo; ritorna true durante tuffo e risalita */

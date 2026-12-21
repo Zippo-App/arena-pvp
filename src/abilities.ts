@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Effects, Tweens, explosion, shockwave, warning, groundAt, type Element } from './fx';
 import { part, toon } from './toon';
 import { fxGeo } from './fxmodels';
+import { fireMaterial, setFireOpacity } from './firefx';
 import { SLAB_TIMING } from './models';
 import { PALETTE, type Arena } from './arena';
 
@@ -103,8 +104,20 @@ export class Abilities {
   ) {}
 
   /** crepe nel terreno che compaiono di colpo e svaniscono piano */
-  private crack(p: THREE.Vector3, radius: number, life: number, yaw = Math.random() * 6.3) {
+  private crack(p: THREE.Vector3, radius: number, life: number, yaw = Math.random() * 6.3, glow = 0) {
     const g = groundAt(p);
+    if (glow) {
+      // crepe di brace: brillano arancioni e si spengono prima delle crepe scure
+      const gm = new THREE.Mesh(crackGeo, new THREE.MeshBasicMaterial({ map: crackTex, color: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
+      gm.position.copy(g).y += 0.04;
+      gm.rotation.y = yaw;
+      gm.scale.setScalar(radius);
+      this.scene.add(gm);
+      this.tw.add(life * 0.6, (k) => {
+        gm.scale.setScalar(radius * Math.min(1, 0.6 + k * 12));
+        (gm.material as THREE.MeshBasicMaterial).opacity = (1 - k) * (0.85 + Math.sin(k * 40) * 0.15);
+      }, () => { this.scene.remove(gm); (gm.material as THREE.Material).dispose(); });
+    }
     const m = new THREE.Mesh(crackGeo, new THREE.MeshBasicMaterial({ map: crackTex, color: 0x2a1c12, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
     m.position.copy(g).y += 0.03;
     m.rotation.y = yaw;
@@ -114,6 +127,13 @@ export class Abilities {
       m.scale.setScalar(radius * Math.min(1, 0.6 + k * 8));
       (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (k < 0.7 ? 1 : (1 - k) / 0.3);
     }, () => { this.scene.remove(m); (m.material as THREE.Material).dispose(); });
+  }
+
+  /** bruciatura a terra con crepe di brace (esplosioni di fuoco) */
+  scorch(p: THREE.Vector3, radius: number) {
+    this.crack(p, radius, 3, Math.random() * 6.3, 0xff7a2a);
+    this.fx.decal(p, 0x1a0e08, radius * 0.5, 4);
+    this.fx.emit({ pool: 'glow', count: Math.round(radius * 5), pos: groundAt(p).setY(groundAt(p).y + 0.2), spread: radius * 0.6, speed: [0.5, 2], up: 1, life: [0.8, 1.6], size: [0.06, 0.12], color: 0xffd26a, color2: 0xff3a10, gravity: -1.5, drag: 1 });
   }
 
   /** pezzi di roccia veri che volano, rimbalzano una volta e si rimpiccioliscono */
@@ -258,18 +278,26 @@ export class Abilities {
       case 'rocktomp': return this.rockfall(p, owned);
       // --- Ignis ---
       case 'flame': return this.flame(p, to, owned);
-      case 'fbcharge': return this.charge(p, 'fire', ABILITY.fireball.charge);
+      case 'fbcharge':
+        // la palla che cresce la disegna l'eroe nella sua mano (AnimatedHero.updateFire)
+        this.fx.flash(p, 0xff8a3c, 8, 0.3);
+        return;
       case 'pillar': return this.pillar(p, owned);
       case 'meteorup':
         this.fx.burst('fire', up(p, 0.2), 1.6);
         this.ring(p, 'fire', 18, 7);
         this.fx.flash(up(p), 0xff8a3c, 30, 0.4);
+        // si carica: un vortice di fuoco ai piedi, poi lo stacco lascia il suolo bruciato
+        this.firePillar(p, 1.1, 3.5, 0.55, 0.9);
+        this.tw.add(0.25, () => {}, () => this.scorch(p, 2.2));
         return;
       case 'meteor': {
         const A = ABILITY.meteor;
         explosion(this.scene, this.tw, this.fx, up(p, 0.8), A.radius, 0xff7a2a, 'fire');
         this.ring(p, 'fire', 36, 15);
         this.fx.decal(p, 0x2a1a14, A.radius * 0.6, 6);
+        this.scorch(p, A.radius * 0.95);
+        this.firePillar(p, A.radius * 0.45, 6, 0.6, 0.8);
         this.fx.shake(0.8, p);
         if (owned) this.aoe(p, A.radius, A.damage, 10, 9);
         return;
@@ -380,11 +408,47 @@ export class Abilities {
     const A = ABILITY.flame;
     const f = aim.clone().sub(o).normalize();
     this.tw.add(A.tick + 0.03, () => {
-      this.fx.emit({ pool: 'glow', count: 4, pos: o, spread: 0.1, dir: f, cone: A.angle * 0.7, speed: [13, 17], life: [0.4, 0.55], size: [0.3, 0.5], grow: 3, color: 0xffb060, color2: 0xd02a08, alpha: 0.55, drag: 1.4, gravity: -2 });
+      this.fx.emit({ pool: 'glow', count: 2, pos: o, spread: 0.1, dir: f, cone: A.angle * 0.7, speed: [13, 17], life: [0.35, 0.5], size: [0.2, 0.35], grow: 2.2, color: 0xffa040, color2: 0xb02008, alpha: 0.4, drag: 1.4, gravity: -2 });
       if (Math.random() < 0.3) this.fx.emit({ pool: 'smoke', count: 1, pos: o.clone().addScaledVector(f, 4), dir: f, cone: A.angle, speed: [5, 8], life: [0.6, 0.9], size: [0.8, 1.2], grow: 2.5, color: 0x4a3a36, color2: 0x9a908a, alpha: 0.35, gravity: -2, drag: 1.5 });
     });
-    this.fx.flash(o.clone().addScaledVector(f, 2), 0xff8a3c, 6, 0.15);
+    this.fx.flash(o.clone().addScaledVector(f, 2), 0xff8a3c, 4, 0.15);
+    // getto: cono di fuoco vivo dalle mani verso il punto mirato (uno ogni soffio, si sovrappongono)
+    const len = A.range * 0.95;
+    const jet = new THREE.Mesh(new THREE.CylinderGeometry(Math.tan(A.angle * 0.8) * len, 0.12, len, 20, 1, true).translate(0, len / 2, 0),
+      fireMaterial({ speed: -6, scale: [7, 3], fadeEnd: 0.35, fadeStart: 0.06, opacity: 0.75 }));
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(Math.tan(A.angle * 0.4) * len * 0.6, 0.06, len * 0.6, 14, 1, true).translate(0, len * 0.3, 0),
+      fireMaterial({ core: 0xffe2a0, edge: 0xff8a30, speed: -8, scale: [5, 3], fadeEnd: 0.4, opacity: 0.9 }));
+    jet.add(core);
+    jet.position.copy(o);
+    jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), f);
+    this.scene.add(jet);
+    this.tw.add(A.tick + 0.08, (k) => {
+      setFireOpacity(jet.material as THREE.Material, 0.75 * (k < 0.6 ? 1 : (1 - k) / 0.4));
+      jet.rotateY(0.15);
+    }, () => { this.scene.remove(jet); jet.geometry.dispose(); core.geometry.dispose(); (jet.material as THREE.Material).dispose(); (core.material as THREE.Material).dispose(); });
+    if (Math.random() < 0.35) this.fx.decal(o.clone().addScaledVector(f, len * 0.8), 0x1a0e08, 0.7, 2.5);
     if (owned) this.cone3(o, f, A.range, A.angle, A.damage);
+  }
+
+  /** colonna di fuoco vivo: sale di scatto, si gonfia, poi si assottiglia e svanisce */
+  private firePillar(p: THREE.Vector3, radius: number, height: number, life: number, strength: number) {
+    const g = groundAt(p);
+    const outer = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.55, radius, height, 28, 1, true).translate(0, height / 2, 0),
+      fireMaterial({ speed: 2.4, scale: [9, 3.5], fadeEnd: 0.45, opacity: strength }));
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.3, radius * 0.6, height * 0.8, 20, 1, true).translate(0, height * 0.4, 0),
+      fireMaterial({ core: 0xffe2a0, edge: 0xff9a30, speed: 3.2, scale: [6, 3], fadeEnd: 0.5, opacity: strength }));
+    outer.add(inner);
+    outer.position.copy(g);
+    this.scene.add(outer);
+    this.tw.add(life, (k) => {
+      const up = Math.min(1, k * 7);
+      const thin = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4 * 0.6;
+      outer.scale.set(thin * (0.8 + 0.2 * up), up, thin * (0.8 + 0.2 * up));
+      outer.rotation.y += 0.05;
+      const a = strength * (k < 0.65 ? 1 : (1 - k) / 0.35);
+      setFireOpacity(outer.material as THREE.Material, a);
+      setFireOpacity(inner.material as THREE.Material, a);
+    }, () => { this.scene.remove(outer); outer.geometry.dispose(); inner.geometry.dispose(); (outer.material as THREE.Material).dispose(); (inner.material as THREE.Material).dispose(); });
   }
 
   /** colonna di fuoco dopo un avviso a terra */
@@ -393,19 +457,14 @@ export class Abilities {
     const A = ABILITY.pillar;
     warning(this.scene, this.tw, p, A.radius, 0xff5a2a, A.delay);
     this.tw.add(A.delay, () => {}, () => {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(A.radius * 0.7, A.radius, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
-      col.position.copy(p).setY(p.y + 4.5);
-      this.scene.add(col);
+      this.firePillar(p, A.radius, 9, 1.2, 1);
+      this.scorch(p, A.radius * 1.3);
       this.fx.burst('fire', p.clone().setY(p.y + 0.5), 2.2);
-      this.fx.flash(p.clone().setY(p.y + 2), 0xff8a3c, 45, 0.6);
+      this.fx.flash(p.clone().setY(p.y + 2), 0xff8a3c, 25, 0.6);
       this.fx.shake(0.3, p);
-      this.fx.decal(p, 0x2a1a14, A.radius, 4);
-      this.tw.add(1.2, (k) => {
-        col.scale.set(1 - k * 0.5, Math.min(1, k * 6), 1 - k * 0.5);
-        col.position.y = p.y + 4.5 * Math.min(1, k * 6);
-        (col.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k);
-        this.fx.emit({ pool: 'glow', count: 5, pos: p.clone().setY(p.y + 0.3), spread: A.radius * 0.6, speed: [6, 12], dir: new THREE.Vector3(0, 1, 0), cone: 0.15, life: [0.4, 0.7], size: [0.5, 0.9], grow: 0.3, color: 0xffd26a, color2: 0xff3a10, drag: 1 });
-      }, () => this.scene.remove(col));
+      this.tw.add(1.2, () => {
+        this.fx.emit({ pool: 'glow', count: 2, pos: p.clone().setY(p.y + 0.3), spread: A.radius * 0.6, speed: [6, 12], dir: new THREE.Vector3(0, 1, 0), cone: 0.15, life: [0.4, 0.7], size: [0.25, 0.5], grow: 0.3, color: 0xffb040, color2: 0xff3a10, drag: 1 });
+      });
       if (owned) {
         this.aoe(p.clone().setY(p.y + 0.5), A.radius + 0.5, A.damage, 0, 9);
         this.ticking(1.2, 0.4, true, () => this.aoe(p.clone().setY(p.y + 0.5), A.radius, A.burn, 0, 0));

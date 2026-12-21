@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fxGeo } from './fxmodels';
+import { fireMaterial } from './firefx';
 import { part, toon } from './toon';
 import { PALETTE } from './arena';
 import { Effects } from './fx';
@@ -104,6 +105,10 @@ export class Projectiles {
   /** chiamata quando un colpo esplosivo esplode (per tutti, owned indica se è nostro) */
   onExplode: (p: THREE.Vector3, def: ShotDef, owned: boolean) => void = () => {};
 
+  private fireGeo = new THREE.SphereGeometry(1, 16, 12).rotateX(Math.PI / 2);
+  private wispFire = fireMaterial({ speed: -5, scale: [5, 2.5], fadeEnd: 0.6, fadeStart: 0.05 });
+  private orbFire = fireMaterial({ speed: -3.5, scale: [7, 3], fadeEnd: 0.5, fadeStart: 0.1 });
+
   constructor(private scene: THREE.Scene, private fx: Effects) {}
 
   /** quanti colpi nostri di questo tipo sono ancora in volo */
@@ -145,6 +150,13 @@ export class Projectiles {
       hl.scale.setScalar(0.22);
       hl.position.set(0.4, 0.4, 0.3);
       mesh.add(hl);
+    }
+    if (def.el === 'fire' && (def.shape === 'wisp' || def.shape === 'orb')) {
+      // fuoco vivo attorno al colpo: una lingua di fiamma che si allunga dietro (il colpo guarda in avanti lungo +Z)
+      const tail = new THREE.Mesh(this.fireGeo, def.shape === 'wisp' ? this.wispFire : this.orbFire);
+      if (def.shape === 'wisp') { tail.scale.set(1.3, 1.3, 3.2); tail.position.z = -1.6; }
+      else { tail.scale.set(1.15, 1.15, 1.9); tail.position.z = -0.55; }
+      mesh.add(tail);
     }
     this.scene.add(mesh);
     this.fx.burst(def.el, from, 0.25);
