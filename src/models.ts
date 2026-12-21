@@ -5,7 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeroKind, HeroLook } from './character';
 import type { Effects } from './fx';
 import { fxGeo } from './fxmodels';
-import { fireMaterial } from './firefx';
+import { fireMaterial, windMaterial } from './firefx';
 
 /**
  * Eroi in stile dipinto a mano (Oren, Ignis, Bree, Koralia): ogni file contiene il modello,
@@ -122,7 +122,7 @@ type Overlay = 'flinch';
  * scale = velocità; full = tutto il corpo (altrimenti solo busto e braccia);
  * mirrorFrom = per i colpi alternati, la seconda volta parte da qui (l'altra mano).
  */
-type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; from?: number; mirrorFrom?: number; hold?: boolean };
+type AnimSpec = { clip: string; len: number; scale: number; full?: boolean; from?: number; mirrorFrom?: number; hold?: boolean; altClip?: string };
 
 /** Rock Slab: quando il piede pesta il suolo (la roccia salta su) e quando il pugno la colpisce (secondi dall'inizio) */
 export const SLAB_TIMING = { kick: 0.2, release: 0.43 };
@@ -170,13 +170,15 @@ const HERO_ANIM: Record<HeroKind, HeroAnims> = {
     },
   },
   air: {
-    dash: 'slide_light',
+    // animazioni fatte in Blender apposta per Bree (sorgente: art/heroes/bree.blend)
+    dash: 'Bree_Dash',
     abilities: {
-      'base-air': { clip: 'Punch_Combo_1', from: 0.45, mirrorFrom: 0.95, len: 0.3, scale: 1.6 },
-      flystep: { clip: 'Backflip_Jump', from: 0.5, len: 0.55, scale: 2.2, full: true },
-      airslash: { clip: 'Lunge_Spin_Kick', from: 0.1, len: 0.6, scale: 1.4, full: true },
-      stream: { clip: 'Punch_Forward_with_Both_Fists', from: 0.8, len: 0.7, scale: 1 },
-      hurricane: { clip: 'mage_soell_cast_3', from: 0, len: 0.9, scale: 1.8, full: true },
+      // pugno destro e pugno sinistro, alternati (il getto parte dalla mano giusta: activeHand)
+      'base-air': { clip: 'Bree_PunchR', altClip: 'Bree_PunchL', len: 0.3, scale: 1 },
+      flystep: { clip: 'Bree_FlyStep', len: 0.55, scale: 1, full: true },
+      airslash: { clip: 'Bree_Slash', len: 0.55, scale: 1, full: true },
+      stream: { clip: 'Bree_Stream', len: 0.75, scale: 1 },
+      hurricane: { clip: 'Bree_Hurricane', len: 0.9, scale: 1, full: true },
     },
   },
   water: {
@@ -251,6 +253,8 @@ export class AnimatedHero {
   private orbT = -1;
   private jets: THREE.Mesh[] = [];
   private comet: THREE.Group | null = null;
+  /** Bree: guscio di vento durante il Breath Dash */
+  private windShell: THREE.Mesh | null = null;
 
   constructor(public look: HeroLook) {
     const kind = look.kind;
@@ -311,6 +315,14 @@ export class AnimatedHero {
       this.mound.receiveShadow = true;
       this.mound.visible = false;
       this.root.add(this.mound);
+    }
+    if (kind === 'air') {
+      // vento che avvolge Bree mentre fluttua nello scatto (segue l'inclinazione del corpo)
+      this.windShell = new THREE.Mesh(new THREE.SphereGeometry(0.7, 24, 14), windMaterial({ speed: -3, scale: [9, 3], fadeEnd: 0.2, fadeStart: 0.3, opacity: 0.55, twist: 0.6 }));
+      this.windShell.scale.set(1, 1.6, 1);
+      this.windShell.position.y = 0.05;
+      this.windShell.visible = false;
+      this.pivot.add(this.windShell);
     }
     if (kind === 'fire') {
       // palla di fuoco che cresce nella mano durante la carica
@@ -444,7 +456,7 @@ export class AnimatedHero {
   /** animazione dedicata per ogni abilità (stessa chiave dei messaggi di rete) */
   playAbility(kind: string) {
     if (kind === 'base') kind = this.look.kind === 'earth' ? 'slab' : this.look.kind === 'fire' ? 'wisp' : 'base-' + this.look.kind;
-    const spec = this.anims.abilities[kind];
+    let spec = this.anims.abilities[kind];
     if (!spec) return;
     if (spec.hold && (spec.full ? this.legsName === spec.clip && this.fullOnceT > 0 : this.upperName === spec.clip && this.upperOnceT > 0)) {
       if (spec.full) this.fullOnceT = spec.len;
@@ -460,6 +472,11 @@ export class AnimatedHero {
     if (spec.mirrorFrom !== undefined) {
       this.leftNext = !this.leftNext;
       if (this.leftNext) from = spec.mirrorFrom;
+    }
+    // colpi alternati con due animazioni separate (una per mano)
+    if (spec.altClip) {
+      this.leftNext = !this.leftNext;
+      if (this.leftNext) spec = { ...spec, clip: spec.altClip };
     }
     if (spec.full && !this.wasDead) {
       this.playFull(spec.clip, spec.len, spec.scale);
@@ -739,6 +756,10 @@ export class AnimatedHero {
 
   /** Ignis: palla di fuoco in mano, getti sotto i piedi, guscio della meteora */
   private updateFire(dt: number) {
+    if (this.windShell) {
+      this.windShell.visible = this.status.includes('b');
+      if (this.windShell.visible) this.windShell.rotation.y -= dt * 9;
+    }
     if (!this.fireOrb) return;
     const fx = fxRef;
     this.root.updateMatrixWorld(true);

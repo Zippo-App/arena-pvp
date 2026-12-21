@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { fxGeo } from './fxmodels';
-import { fireMaterial } from './firefx';
+import { fireMaterial, windMaterial } from './firefx';
 import { part, toon } from './toon';
 import { PALETTE } from './arena';
 import { Effects } from './fx';
@@ -107,6 +107,7 @@ export class Projectiles {
 
   private fireGeo = new THREE.SphereGeometry(1, 16, 12).rotateX(Math.PI / 2);
   private wispFire = fireMaterial({ speed: -5, scale: [5, 2.5], fadeEnd: 0.6, fadeStart: 0.05 });
+  private windStreak = windMaterial({ speed: -6, scale: [5, 4], fadeEnd: 0.7, fadeStart: 0.2, opacity: 0.6 });
   private orbFire = fireMaterial({ speed: -3.5, scale: [7, 3], fadeEnd: 0.5, fadeStart: 0.1 });
 
   constructor(private scene: THREE.Scene, private fx: Effects) {}
@@ -156,6 +157,13 @@ export class Projectiles {
       const tail = new THREE.Mesh(this.fireGeo, def.shape === 'wisp' ? this.wispFire : this.orbFire);
       if (def.shape === 'wisp') { tail.scale.set(1.3, 1.3, 3.2); tail.position.z = -1.6; }
       else { tail.scale.set(1.15, 1.15, 1.9); tail.position.z = -0.55; }
+      mesh.add(tail);
+    }
+    if (def.el === 'air' && def.shape === 'streak') {
+      // getto d'aria: una scia di vento che si allunga dietro il colpo
+      const tail = new THREE.Mesh(this.fireGeo, this.windStreak);
+      tail.scale.set(1.6, 1.6, 7);
+      tail.position.z = -5;
       mesh.add(tail);
     }
     this.scene.add(mesh);

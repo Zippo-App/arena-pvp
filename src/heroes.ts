@@ -110,7 +110,7 @@ export const HEROES: HeroDef[] = [
     dodge: { kind: 'breath', name: 'Breath Dash', icon: '💨', desc: 'Si inclina e fluttua nella direzione scelta, portata dal vento.', speed: 15, time: 0.45, cd: 4.5 },
     abilities: {
       rmb: { name: 'Fly Step', icon: '🪽', cd: 5, desc: 'In aria: un secondo salto più alto con una capriola. A terra: un salto potenziato.' },
-      e: { name: 'Air Slash', icon: '🌬️', cd: 7, desc: 'Batte le mani e crea un cono d\'aria tagliente dove miri.' },
+      e: { name: 'Air Slash', icon: '🌬️', cd: 7, desc: 'Taglia l\'aria con una mano e crea un cono d\'aria tagliente dove miri.' },
       f: { name: 'Wind Stream', icon: '🧲', cd: 10, desc: 'Allunga le braccia e tira verso di sé tutti i nemici nel cono.' },
       q: { name: 'Hurricane', icon: '🌪️', cd: 0, desc: 'Un tornado dove miri che insegue il nemico più vicino e rallenta chi colpisce.' },
     },

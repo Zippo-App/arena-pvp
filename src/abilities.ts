@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Effects, Tweens, explosion, shockwave, warning, groundAt, type Element } from './fx';
 import { part, toon } from './toon';
 import { fxGeo } from './fxmodels';
-import { fireMaterial, setFireOpacity } from './firefx';
+import { fireMaterial, setFireOpacity, windMaterial } from './firefx';
 import { SLAB_TIMING } from './models';
 import { PALETTE, type Arena } from './arena';
 
@@ -306,6 +306,9 @@ export class Abilities {
       case 'flystep':
         this.fx.burst('air', up(p, 0.1), 1.2);
         this.ring(p, 'air', 16, 6, 0.1);
+        // anello di vento che si apre sotto i piedi: la spinta del salto
+        this.windRing(p.clone().setY(p.y + 0.1), 0.6, 3.2, 0.45);
+        this.windRing(p.clone().setY(p.y + 0.4), 0.4, 2.2, 0.35);
         return;
       case 'airslash': return this.airSlash(p, m.y ?? 0, owned);
       case 'stream': return this.stream(p, m.y ?? 0, owned);
@@ -430,6 +433,19 @@ export class Abilities {
     if (owned) this.cone3(o, f, A.range, A.angle, A.damage);
   }
 
+  /** anello di vento orizzontale che si allarga e svanisce */
+  private windRing(p: THREE.Vector3, r0: number, r1: number, life: number) {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 36), windMaterial({ speed: 4, scale: [12, 1], fadeEnd: 0.01, opacity: 0.7 }));
+    m.rotation.x = Math.PI / 2;
+    m.position.copy(p);
+    this.scene.add(m);
+    this.tw.add(life, (k) => {
+      const e = 1 - (1 - k) * (1 - k);
+      m.scale.set(r0 + (r1 - r0) * e, r0 + (r1 - r0) * e, 1 - k * 0.6);
+      setFireOpacity(m.material as THREE.Material, 0.7 * (1 - k));
+    }, () => { this.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
+  }
+
   /** colonna di fuoco vivo: sale di scatto, si gonfia, poi si assottiglia e svanisce */
   private firePillar(p: THREE.Vector3, radius: number, height: number, life: number, strength: number) {
     const g = groundAt(p);
@@ -476,14 +492,24 @@ export class Abilities {
   private airSlash(p: THREE.Vector3, yaw: number, owned: boolean) {
     const A = ABILITY.airslash;
     const f = fwdOf(yaw);
-    const arc = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.1, 24, 1, -A.angle, A.angle * 2), new THREE.MeshBasicMaterial({ color: 0xc8f4ff, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
-    arc.rotation.set(-Math.PI / 2, 0, yaw + Math.PI / 2);
-    arc.position.copy(p).setY(p.y + 1.2);
-    this.scene.add(arc);
-    this.tw.add(0.3, (k) => {
-      arc.scale.setScalar(1 + k * A.range);
-      (arc.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k);
-    }, () => this.scene.remove(arc));
+    // lama d'aria: tre mezzelune (fasce curve) che partono dalla mano e si allargano mentre volano
+    const blades: THREE.Mesh[] = [];
+    for (let i = 0; i < 3; i++) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.9 - i * 0.2, 40, 1, true, -A.angle * 1.15, A.angle * 2.3),
+        windMaterial({ edge: 0x4fb8f0, speed: 7, scale: [10, 1.4], fadeEnd: 0.45, fadeStart: 0.45, opacity: 1 - i * 0.2 }));
+      // il centro della fascia è sulla direzione di sguardo: l'arco si apre davanti
+      b.rotation.y = yaw + Math.PI;
+      b.position.copy(p).setY(p.y + 1.25 + (i - 1) * 0.12);
+      this.scene.add(b);
+      blades.push(b);
+    }
+    this.tw.add(0.38, (k) => {
+      blades.forEach((b, i) => {
+        const r = 0.8 + (k - i * 0.05) * A.range;
+        b.scale.set(Math.max(0.5, r), 1, Math.max(0.5, r));
+        setFireOpacity(b.material as THREE.Material, (1 - i * 0.2) * (1 - k * k));
+      });
+    }, () => blades.forEach((b) => { this.scene.remove(b); b.geometry.dispose(); (b.material as THREE.Material).dispose(); }));
     const o = p.clone().setY(p.y + 1.2).addScaledVector(f, 0.6);
     this.fx.burst('air', o, 0.8);
     this.fx.emit({ pool: 'glow', count: 45, pos: o, spread: 0.3, dir: f, cone: A.angle, speed: [16, 24], life: [0.25, 0.4], size: [0.22, 0.38], grow: 0, color: 0xffffff, color2: 0x8ee8ff, drag: 3 });
@@ -495,6 +521,17 @@ export class Abilities {
     const A = ABILITY.stream;
     const f = fwdOf(yaw);
     const o = p.clone().setY(p.y + 1.2);
+    // imbuto di vento: largo lontano, stretto sulle mani, scorre verso Bree
+    const len = A.range;
+    const funnel = new THREE.Mesh(new THREE.CylinderGeometry(Math.tan(A.angle) * len, 0.25, len, 28, 1, true).translate(0, len / 2, 0),
+      windMaterial({ edge: 0x4fb8f0, speed: 3.5, scale: [8, 3], fadeEnd: 0.3, fadeStart: 0.1, opacity: 0.7, twist: 1 }));
+    funnel.position.copy(o);
+    funnel.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), f);
+    this.scene.add(funnel);
+    this.tw.add(0.75, (k) => {
+      funnel.rotateY(-0.12);
+      setFireOpacity(funnel.material as THREE.Material, 0.7 * (k < 0.15 ? k / 0.15 : k > 0.6 ? (1 - k) / 0.4 : 1));
+    }, () => { this.scene.remove(funnel); funnel.geometry.dispose(); (funnel.material as THREE.Material).dispose(); });
     // vento che scorre verso chi lo lancia
     this.tw.add(0.6, () => {
       for (let i = 0; i < 3; i++) {
@@ -512,12 +549,23 @@ export class Abilities {
     start = groundAt(start);
     const A = ABILITY.hurricane;
     const g = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
+    // tornado: tre imbuti di vento uno dentro l'altro (stretti in basso, larghi in alto) che girano a velocità diverse
     for (let i = 0; i < 3; i++) {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(A.radius * (0.6 + i * 0.2), 0.5 + i * 0.3, 9 - i, 16, 1, true), mat);
-      c.position.y = (9 - i) / 2;
+      const h = 9.5 - i * 1.2;
+      const pts: THREE.Vector2[] = [];
+      for (let j = 0; j <= 12; j++) {
+        const t = j / 12;
+        pts.push(new THREE.Vector2((0.35 + i * 0.25) + A.radius * (0.75 + i * 0.12) * Math.pow(t, 1.6), t * h));
+      }
+      const c = new THREE.Mesh(new THREE.LatheGeometry(pts, 40),
+        windMaterial({ edge: 0x8fc8e0, speed: 1.6 + i * 0.6, scale: [11 - i * 2, 4], fadeEnd: 0.35, fadeStart: 0.05, opacity: 0.42 - i * 0.1, twist: 1.4 + i * 0.4 }));
       g.add(c);
     }
+    // polvere che gira alla base
+    const dust = new THREE.Mesh(new THREE.TorusGeometry(A.radius * 0.55, 0.45, 8, 36), windMaterial({ core: 0xf0e2c0, edge: 0xb8a070, speed: 3, scale: [12, 1], fadeEnd: 0.01, opacity: 0.45 }));
+    dust.rotation.x = Math.PI / 2;
+    dust.position.y = 0.3;
+    g.add(dust);
     const pos = start.clone();
     const state = { pos, target: start.clone() };
     this.tornados.set(id, state);
@@ -542,7 +590,7 @@ export class Abilities {
       }
       g.position.copy(groundAt(pos));
       g.rotation.y += 0.25;
-      g.children.forEach((c, i) => (c.rotation.y = -k * 20 * (i + 1)));
+      g.children.forEach((c, i) => { if (c !== dust) c.rotation.y = -k * 20 * (i + 1); else c.rotation.z = k * 40; });
       const sc = k < 0.08 ? k / 0.08 : k > 0.92 ? (1 - k) / 0.08 : 1;
       g.scale.set(sc, 1, sc);
       for (let i = 0; i < 3; i++) {
@@ -551,7 +599,11 @@ export class Abilities {
         const tang = new THREE.Vector3(-Math.sin(a), 0.6, Math.cos(a)).multiplyScalar(9);
         this.fx.emit({ pool: i ? 'glow' : 'smoke', count: 1, pos: at, vel: tang, life: [0.3, 0.5], size: i ? [0.25, 0.4] : [0.8, 1.2], grow: i ? 0 : 1.8, color: i ? 0xe8fbff : 0xd8c49a, alpha: i ? 0.8 : 0.45, drag: 1 });
       }
-    }, () => { this.scene.remove(g); this.tornados.delete(id); });
+    }, () => {
+      this.scene.remove(g);
+      g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+      this.tornados.delete(id);
+    });
     this.ticking(A.duration, A.tick, owned, () => {
       this.aoe(pos.clone().setY(pos.y + 1), A.radius, A.damage, -2, A.lift);
       for (const t of this.targets()) if (t.pos.distanceTo(pos) < A.radius) t.apply(0, [0, 0, 0], A.slow);

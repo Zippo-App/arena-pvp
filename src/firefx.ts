@@ -22,6 +22,8 @@ export interface FireOpts {
   fadeEnd?: number;
   /** sfuma anche verso V = 0 */
   fadeStart?: number;
+  /** torsione a spirale: quante volte le lingue girano attorno alla forma dal basso all'alto (vortici) */
+  twist?: number;
 }
 
 const VERT = /* glsl */ `
@@ -44,6 +46,7 @@ uniform vec2 uScale;
 uniform float uOpacity;
 uniform float uFadeEnd;
 uniform float uFadeStart;
+uniform float uTwist;
 varying vec2 vUv;
 varying float vFacing;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -59,7 +62,7 @@ float fbm(vec2 p) {
 }
 void main() {
   // la coordinata U gira attorno alla forma: il rumore deve richiudersi, quindi si usa un cerchio
-  float ang = vUv.x * 6.2831853;
+  float ang = (vUv.x + vUv.y * uTwist) * 6.2831853;
   vec2 q = vec2(cos(ang), sin(ang)) * uScale.x * 0.16;
   float t = uTime * uSpeed;
   float f = fbm(vec2(q.x + 3.1, vUv.y * uScale.y - t) + q.y);
@@ -82,6 +85,7 @@ export function fireMaterial(o: FireOpts = {}) {
       uOpacity: { value: o.opacity ?? 1 },
       uFadeEnd: { value: o.fadeEnd ?? 0.3 },
       uFadeStart: { value: o.fadeStart ?? 0 },
+      uTwist: { value: o.twist ?? 0 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -90,6 +94,11 @@ export function fireMaterial(o: FireOpts = {}) {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
+}
+
+/** stesso materiale, in versione vento: bianco e azzurro, più trasparente */
+export function windMaterial(o: FireOpts = {}) {
+  return fireMaterial({ core: 0xffffff, edge: 0x6fd0ff, opacity: 0.5, ...o });
 }
 
 /** cambia l'opacità di un materiale di fuoco (per farlo svanire) */
