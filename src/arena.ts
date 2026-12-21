@@ -43,15 +43,14 @@ export interface Arena {
 /**
  * Arena: valle circondata da montagne (modello 3D dipinto a mano), con sentieri, rovine,
  * alture e alberi. Il modello si carica con loadArena; qui ci sono solo i dati di gioco.
- * Scala scelta sulle proporzioni del modello: gradini di ~40 cm, pilastri di 3-4 m, alberi di 6-7 m.
  * Le coordinate sono in metri; il sentiero principale è a quota 0 circa.
  */
 export function buildArena(): Arena {
   const group = new THREE.Group();
   // cristallo teal sospeso sopra le rovine centrali (solo decorazione)
   const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.9), toon(PALETTE.teal, { emissive: PALETTE.teal, emissiveIntensity: 0.8 }));
-  crystal.position.set(0, 5.6, 0);
-  crystal.userData.baseY = 5.6;
+  crystal.position.set(0, 9, 0);
+  crystal.userData.baseY = 9;
   crystal.name = 'crystal';
   group.add(crystal);
   const light = new THREE.PointLight(PALETTE.teal, 25, 14, 2);
@@ -60,17 +59,17 @@ export function buildArena(): Arena {
 
   const spawns = [
     // squadra 1 (sud)
-    new THREE.Vector3(0, 0.5, 16.3), new THREE.Vector3(-1.75, 0.5, 15.75), new THREE.Vector3(1.75, 0.5, 15.75),
+    new THREE.Vector3(0, 0.5, 28), new THREE.Vector3(-3, 0.5, 27), new THREE.Vector3(3, 0.5, 27),
     // squadra 2 (nord)
-    new THREE.Vector3(-0.3, 0.5, -16), new THREE.Vector3(0.6, 0.5, -14.3), new THREE.Vector3(-0.3, 0.5, -12.5),
+    new THREE.Vector3(-0.5, 0.5, -27.5), new THREE.Vector3(1, 0.5, -24.5), new THREE.Vector3(-0.5, 0.5, -21.5),
   ];
   return {
     group,
     colliders: [],
     solids: [],
     spawns,
-    gallery: { pos: new THREE.Vector3(4.1, 0, 7.6), target: new THREE.Vector3(4.1, 1.3, 5.25) },
-    dummySpots: [[-3.5, 7, 0], [3.5, 7, 0], [2.9, 11.7, 0], [-3.5, 11.7, 0], [-7, -2.3, 2.3], [7, -2.3, 2.3], [-10.5, 5.8, 0], [-0.3, -13.4, 1.2]],
+    gallery: { pos: new THREE.Vector3(7, 0, 13), target: new THREE.Vector3(7, 1.3, 9) },
+    dummySpots: [[-6, 12, 0], [6, 12, 0], [5, 20, 0], [-6, 20, 0], [-12, -4, 4], [12, -4, 4], [-18, 10, 0], [-0.5, -23, 2]],
     terrain: null,
   };
 }

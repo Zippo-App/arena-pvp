@@ -53,7 +53,7 @@ sun.position.set(18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 const sc = sun.shadow.camera;
-sc.left = sc.bottom = -32; sc.right = sc.top = 32; sc.near = 1; sc.far = 90;
+sc.left = sc.bottom = -50; sc.right = sc.top = 50; sc.near = 1; sc.far = 90;
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 

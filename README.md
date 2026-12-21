@@ -66,7 +66,7 @@ I valori sono in `src/heroes.ts` e `src/abilities.ts`: si possono bilanciare cam
 
 ## Crediti
 
-Arena: modello dipinto a mano fornito dal proprietario del progetto (valle con rovine circondata da montagne), alleggerito da 200 MB a ~9 MB e scalato sulle proporzioni del modello (gradini di ~40 cm, pilastri di 3-4 m) (`public/models/arena.glb`). Le collisioni usano una griglia precalcolata dal modello (`public/models/arena-grid.bin`, letta da `src/terrain.ts`): le montagne fanno da confine.
+Arena: modello dipinto a mano fornito dal proprietario del progetto (valle con rovine circondata da montagne), alleggerito da 200 MB a ~9 MB e scalato alle dimensioni di gioco (`public/models/arena.glb`). Le collisioni usano una griglia precalcolata dal modello (`public/models/arena-grid.bin`, letta da `src/terrain.ts`): le montagne fanno da confine.
 
 Eroi (Oren, Ignis, Bree, Koralia): modelli in stile dipinto a mano forniti dal proprietario del progetto, ognuno con il suo scheletro (ossa Mixamo) e le sue animazioni (corsa, camminata e una per abilità), alleggeriti a ~1,2 MB in `public/models/heroes/`. Quale animazione usa ogni abilità (e da che punto parte) è definito in `HERO_ANIM` in `src/models.ts`.
 
