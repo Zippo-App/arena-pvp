@@ -15,12 +15,29 @@ export async function loadFxModels() {
   g.scene.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
-    const geo = m.geometry.clone();
+    const geo = toFloat(m.geometry);
     geo.applyMatrix4(m.matrixWorld); // posizione, rotazione e scala come in Blender (il file compresso le tiene nei nodi)
     boxUV(geo, 0.5);
     geo.computeBoundingSphere();
     geos.set(o.name, geo);
   });
+}
+
+/**
+ * Il file compresso salva le posizioni come interi "normalizzati" (tra -1 e 1) e mette la scala nel nodo:
+ * prima di applicare la scala bisogna passare a numeri normali, altrimenti i valori oltre 1 vengono tagliati.
+ */
+function toFloat(src: THREE.BufferGeometry) {
+  const geo = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal'] as const) {
+    const a = src.getAttribute(name);
+    if (!a) continue;
+    const out = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) { out[i * 3] = a.getX(i); out[i * 3 + 1] = a.getY(i); out[i * 3 + 2] = a.getZ(i); }
+    geo.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  if (src.index) geo.setIndex(Array.from(src.index.array));
+  return geo;
 }
 
 /** coordinate di tessitura "a scatola": ogni faccia prende i due assi su cui è più piatta, in metri (scale = ripetizioni al metro) */

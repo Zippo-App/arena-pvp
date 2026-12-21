@@ -81,48 +81,56 @@ finish(moss, 'BoulderMoss')
 
 # --- muro di roccia: 5 x 3.2 x 0.9, base al punto 0, lungo X ---
 W, Hh, D = 5.0, 3.2, 0.9
-cols, caps = [], []
-n = 7
-x = -W / 2
-ws = [random.uniform(0.8, 1.2) for _ in range(n)]
+# stesse misure del muro vecchio (5 x 3,2 x 0,9): colonne a tutta altezza, attaccate, chiuse sopra
+cols = []
+n = 6
+ws = [random.uniform(0.85, 1.15) for _ in range(n)]
 ws = [w * W / sum(ws) for w in ws]
+x = -W / 2
 for i, w in enumerate(ws):
-    h = Hh * random.uniform(0.86, 1.04)
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(x + w / 2, random.uniform(-0.06, 0.06), h / 2))
+    h = Hh + random.uniform(-0.08, 0.12)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x + w / 2, 0, h / 2))
     o = bpy.context.object
-    o.scale = (w * 0.98, D * random.uniform(0.85, 1.1), h)
-    o.rotation_euler = (random.uniform(-0.04, 0.04), random.uniform(-0.05, 0.05), random.uniform(-0.06, 0.06))
-    bpy.ops.object.transform_apply(scale=True, rotation=True)
-    bev = o.modifiers.new('b', 'BEVEL'); bev.width = 0.06; bev.segments = 1
+    o.scale = (w + 0.04, D * random.uniform(0.98, 1.04), h)
+    bpy.ops.object.transform_apply(scale=True)
+    bev = o.modifiers.new('b', 'BEVEL'); bev.width = 0.05; bev.segments = 1
     bpy.ops.object.modifier_apply(modifier='b')
     sub = o.modifiers.new('s', 'SUBSURF'); sub.levels = 2; sub.subdivision_type = 'SIMPLE'
     bpy.ops.object.modifier_apply(modifier='s')
     off = Vector((random.random() * 50, random.random() * 50, random.random() * 50))
-    tilt = random.uniform(-0.35, 0.35)
+    tilt = random.uniform(-0.08, 0.08)
+    cx = x + w / 2
     for v in o.data.vertices:
-        v.co += Vector((noise.noise(v.co * 1.8 + off), noise.noise(v.co * 1.8 + off + Vector((3, 0, 0))), 0)) * 0.09
-        if v.co.z > h * 0.9:  # cima spezzata e inclinata
-            v.co.z += tilt * (v.co.x - (x + w / 2)) + noise.noise(v.co * 3 + off) * 0.15
-    deci = o.modifiers.new('d', 'DECIMATE'); deci.ratio = 0.5
-    bpy.ops.object.modifier_apply(modifier='d')
+        # superficie irregolare solo verso l'esterno: niente facce rovesciate, niente buchi
+        nx = 1 if v.co.y > 0 else -1
+        bump = (noise.noise(v.co * 1.6 + off) * 0.5 + 0.5) * 0.06
+        if abs(v.co.y) > D * 0.4:
+            v.co.y += nx * bump
+        if v.co.z > h - 0.06:  # cima un po' inclinata, ma sempre piatta e chiusa
+            v.co.z += tilt * (v.co.x - cx)
     cols.append(o)
-    if random.random() < 0.6:  # ciuffo di muschio sulla cima
-        top = max(v.co.z for v in o.data.vertices)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1, location=(x + w / 2, 0, top - 0.05))
-        c = bpy.context.object
-        c.scale = (w * 0.42, D * 0.5, 0.14)
-        bpy.ops.object.transform_apply(scale=True)
-        caps.append(c)
     x += w
 for o in cols: o.select_set(True)
 bpy.context.view_layer.objects.active = cols[0]
 bpy.ops.object.join()
-finish(bpy.context.object, 'Wall')
-bpy.ops.object.select_all(action='DESELECT')
-for o in caps: o.select_set(True)
-bpy.context.view_layer.objects.active = caps[0]
-bpy.ops.object.join()
-finish(bpy.context.object, 'WallMoss', smooth=True)
+wall = bpy.context.object
+bpy.context.scene.cursor.location = (0, 0, 0)
+bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+finish(wall, 'Wall')
+# striscia di muschio continua in cima (come il muro vecchio: 5,2 x 0,3 x 1,1)
+bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, Hh + 0.08))
+mo = bpy.context.object
+mo.scale = (W + 0.2, D + 0.2, 0.26)
+bpy.ops.object.transform_apply(scale=True)
+bev = mo.modifiers.new('b', 'BEVEL'); bev.width = 0.1; bev.segments = 2
+bpy.ops.object.modifier_apply(modifier='b')
+sub = mo.modifiers.new('s', 'SUBSURF'); sub.levels = 2; sub.subdivision_type = 'SIMPLE'
+bpy.ops.object.modifier_apply(modifier='s')
+for v in mo.data.vertices:
+    if v.co.z > Hh + 0.1:
+        v.co.z += (noise.noise(v.co * 1.5 + Vector((4, 4, 4))) * 0.5 + 0.5) * 0.12
+bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+finish(mo, 'WallMoss', smooth=True)
 
 # --- cumulo di terra della talpa: base al punto 0 ---
 bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=1)
@@ -140,4 +148,9 @@ finish(mound, 'Mound')
 bpy.ops.export_scene.gltf(filepath='/home/claude/anim/oren-fx.glb', export_format='GLB', export_materials='NONE',
                           export_normals=True, export_texcoords=True)
 bpy.ops.wm.save_as_mainfile(filepath='/home/claude/anim/oren-fx.blend')
+import bmesh as _bm
+for nm in ['Wall', 'WallMoss', 'Rock', 'Boulder', 'Mound']:
+    bm = _bm.new(); bm.from_mesh(bpy.data.objects[nm].data)
+    print('CHECK', nm, 'bordi aperti:', sum(1 for e in bm.edges if not e.is_manifold), 'dim', [round(x, 2) for x in bpy.data.objects[nm].dimensions])
+    bm.free()
 print('OK', [o.name for o in bpy.data.objects])
