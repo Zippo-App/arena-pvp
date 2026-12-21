@@ -143,6 +143,36 @@ for v in range(3):
     s = var == v
     emit(f'Pebble{v}', f[s], p[s], stone[s], sz[s], 0.8)
 
+# piante a foglie larghe e felci: ai piedi delle rocce e delle pareti; fiori a spiga sparsi sul prato
+def near_wall(p, rad=3):
+    i = ((p[:, 0] - gx0) / GR).astype(int); j = ((-p[:, 1] - gz0) / GR).astype(int)
+    res = np.zeros(len(p), bool)
+    for dj in range(-rad, rad + 1):
+        for di in range(-rad, rad + 1):
+            jj = np.clip(j + dj, 0, GD - 1); ii = np.clip(i + di, 0, GW - 1)
+            cell = grid[jj, ii]
+            top = np.abs(cell).max(1) / 100 - 20
+            res |= (cell[:, 0] == 0) | ((cell > 0).any(1) & (top > p[:, 2] + 1.6))
+    return res
+f, p, uv = sample(40000, flat)
+col = color_at(uv); green, dirt = kind(col)
+base_ok = walk_ok(p) & ~dirt
+wall = near_wall(p)
+for name, want, mind, k in (('Leafy', 260, 1.4, 0.55), ('Fern', 320, 1.1, 0.45)):
+    sel = base_ok & wall & (rng.random(len(p)) < k)
+    ff, pp, cc = f[sel], p[sel], col[sel]
+    kk = thin(pp, mind)[:want]
+    var = rng.integers(0, 2, len(kk))
+    for v in range(2):
+        s_ = var == v
+        emit(f'{name}{v}', ff[kk][s_], pp[kk][s_], np.clip(cc[kk][s_] * 0.5 + np.array([0.30, 0.42, 0.22]), 0, 1), 0.8 + rng.random(s_.sum()) * 0.7, 0.4)
+sel = base_ok & green & (patch(p, 4.0, 9) > 0.72) & (rng.random(len(p)) < 0.5)
+ff, pp = f[sel], p[sel]; kk = thin(pp, 0.8)[:260]
+var = rng.integers(0, 2, len(kk))
+for v in range(2):
+    s_ = var == v
+    emit(f'Spike{v}', ff[kk][s_], pp[kk][s_], np.ones((s_.sum(), 3)), 0.8 + rng.random(s_.sum()) * 0.5, 0.2)
+
 with open(os.path.join(OUT, 'details.json'), 'w') as fh:
     json.dump(out, fh)
 
@@ -164,7 +194,7 @@ def tuft(name, blades, h, spread, seed):
     for i in range(blades):
         ang = r.random() * 6.283; d = r.random() * spread
         x0, y0 = math.cos(ang) * d, math.sin(ang) * d
-        face = r.random() * 6.283; w = 0.022 + r.random() * 0.018
+        face = r.random() * 6.283; w = 0.04 + r.random() * 0.03
         bh = h * (0.6 + r.random() * 0.5); lean = 0.15 + r.random() * 0.35
         lx, ly = math.cos(ang) * lean * bh, math.sin(ang) * lean * bh
         ox, oy = math.cos(face) * w, math.sin(face) * w
@@ -178,9 +208,9 @@ def tuft(name, blades, h, spread, seed):
         F += [(k, k + 1, k + 3, k + 2), (k + 2, k + 3, k + 4)]
     return mesh_obj(name, V, F, C)
 
-tuft('Tuft0', 11, 0.42, 0.10, 1)
-tuft('Tuft1', 15, 0.55, 0.14, 2)
-tuft('Tuft2', 8, 0.32, 0.08, 3)
+tuft('Tuft0', 8, 0.42, 0.10, 1)
+tuft('Tuft1', 11, 0.55, 0.14, 2)
+tuft('Tuft2', 6, 0.32, 0.08, 3)
 
 def flower(name, petal, center, seed, n=5):
     r = np.random.default_rng(seed); V, F, C = [], [], []
@@ -221,6 +251,58 @@ def pebble(name, seed, sub=2):
     o.data.materials.append(bpy.data.materials.new(name + 'Mat'))
     return o
 
+def leaf_strip(V, F, C, root, ang, length, width, droop, rise, segs=6, col0=(0.35, 0.55, 0.25), col1=(0.6, 0.8, 0.4), lobes=0):
+    """foglia: striscia curva con profilo a goccia (o fronda divisa in lobi), piegata verso il basso"""
+    ca, sa = math.cos(ang), math.sin(ang)
+    k0 = len(V)
+    for i in range(segs + 1):
+        t = i / segs
+        prof = math.sin(math.pi * min(1, t * 1.05)) ** 0.7 * width * (1 - 0.15 * t)
+        if lobes: prof *= 0.55 + 0.45 * abs(math.sin(t * math.pi * lobes))
+        d = length * t
+        z = rise * math.sin(t * math.pi * 0.6) - droop * t * t
+        cx, cy = root[0] + ca * d, root[1] + sa * d
+        V += [(cx - sa * prof, cy + ca * prof, root[2] + z + prof * 0.25), (cx, cy, root[2] + z + prof * 0.05), (cx + sa * prof, cy - ca * prof, root[2] + z + prof * 0.25)]
+        c = tuple(col0[j] + (col1[j] - col0[j]) * t for j in range(3)); C += [c, tuple(x * 1.1 for x in c), c]
+    for i in range(segs):
+        a = k0 + i * 3; b = a + 3
+        F += [(a, a + 1, b + 1, b), (a + 1, a + 2, b + 2, b + 1)]
+
+def leafy(name, n, seed, big):
+    r = np.random.default_rng(seed); V, F, C = [], [], []
+    for i in range(n):
+        ang = i / n * 6.283 + r.random() * 0.5
+        leaf_strip(V, F, C, (0, 0, 0.02), ang, big * (0.75 + r.random() * 0.4), big * 0.22, big * 0.55, big * 0.6,
+                   col0=(0.20, 0.42, 0.20), col1=(0.55, 0.78, 0.38))
+    return mesh_obj(name, V, F, [(min(1, c[0]), min(1, c[1]), min(1, c[2])) for c in C])
+
+def fern(name, n, seed, big):
+    r = np.random.default_rng(seed); V, F, C = [], [], []
+    for i in range(n):
+        ang = i / n * 6.283 + r.random() * 0.4
+        leaf_strip(V, F, C, (0, 0, 0.0), ang, big * (0.8 + r.random() * 0.3), big * 0.12, big * 0.5, big * 0.45, segs=10,
+                   col0=(0.22, 0.40, 0.16), col1=(0.50, 0.70, 0.30), lobes=7)
+    return mesh_obj(name, V, F, [(min(1, c[0]), min(1, c[1]), min(1, c[2])) for c in C])
+
+def spike(name, petal, seed):
+    r = np.random.default_rng(seed); V, F, C = [], [], []
+    h = 0.55 + r.random() * 0.1
+    for a in (0, math.pi / 2):
+        ox, oy = math.cos(a) * 0.01, math.sin(a) * 0.01; k = len(V)
+        V += [(-ox, -oy, 0), (ox, oy, 0), (ox, oy, h), (-ox, -oy, h)]; C += [(0.2, 0.42, 0.15)] * 4; F += [(k, k + 1, k + 2, k + 3)]
+    for i in range(3):   # foglie basse
+        leaf_strip(V, F, C, (0, 0, 0.0), i * 2.1, 0.22, 0.05, 0.08, 0.1, segs=4, col0=(0.2, 0.42, 0.15), col1=(0.4, 0.62, 0.28))
+    for i in range(14):  # fiorellini lungo la spiga, più piccoli in cima
+        t = i / 13; z = h * (0.45 + 0.55 * t); rr = 0.045 * (1 - 0.6 * t); a = i * 2.4
+        cx, cy = math.cos(a) * rr * 0.6, math.sin(a) * rr * 0.6; k = len(V)
+        V += [(cx - rr, cy, z), (cx, cy - rr, z + rr * 0.6), (cx + rr, cy, z), (cx, cy + rr, z + rr * 0.6), (cx, cy, z + rr * 1.3)]
+        tone = tuple(min(1, x * (0.85 + 0.3 * t)) for x in petal); C += [tone] * 5
+        F += [(k, k + 1, k + 4), (k + 1, k + 2, k + 4), (k + 2, k + 3, k + 4), (k + 3, k, k + 4)]
+    return mesh_obj(name, V, F, C)
+
+leafy('Leafy0', 6, 1, 0.9); leafy('Leafy1', 8, 2, 1.2)
+fern('Fern0', 9, 3, 0.7); fern('Fern1', 12, 4, 0.9)
+spike('Spike0', (0.72, 0.52, 0.86), 5); spike('Spike1', (0.96, 0.92, 0.95), 6)
 pebble('Pebble0', 1); pebble('Pebble1', 2); pebble('Pebble2', 3, 1)
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'details-protos.glb'), export_format='GLB', export_vertex_color='ACTIVE', export_all_vertex_colors=False)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'details-protos.blend'))

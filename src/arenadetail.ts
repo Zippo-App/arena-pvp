@@ -87,7 +87,7 @@ export function setupDetails(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = o as THREE.InstancedMesh;
     if (!m.isMesh) return;
-    const plant = /Tuft|Flower/.test(m.name);
+    const plant = /Tuft|Flower|Leafy|Fern|Spike/.test(m.name);
     const old = m.material as THREE.MeshStandardMaterial;
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: plant || !!m.geometry.getAttribute('color'),

@@ -50,8 +50,8 @@ const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 30
 }
 
 // Luce del giorno: cielo azzurro, rimbalzo caldo dal terreno, sole del pomeriggio
-scene.add(new THREE.HemisphereLight(0xc8e4ff, 0xa08050, 1.05));
-const sun = new THREE.DirectionalLight(0xffe6c0, 2.7);
+scene.add(new THREE.HemisphereLight(0xcfe6ff, 0xb59a6a, 1.4)); // luce diffusa forte: ombre chiare, stile illustrato
+const sun = new THREE.DirectionalLight(0xffe0b4, 2.2);
 sun.position.set(18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
@@ -84,7 +84,7 @@ composer.addPass(new OutputPass());
 // Color grading in stile illustrato: colori più saturi, ombre leggermente fredde,
 // luci calde, un po' di contrasto e una vignettatura morbida ai bordi
 const grading = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.18 }, uContrast: { value: 1.06 }, uVig: { value: 0.32 } },
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.1 }, uContrast: { value: 0.98 }, uVig: { value: 0.32 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uSat, uContrast, uVig; varying vec2 vUv;

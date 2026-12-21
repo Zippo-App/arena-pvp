@@ -7,8 +7,8 @@ import sys, os, numpy as np
 from PIL import Image
 SRC, OUT = sys.argv[-2:]
 os.makedirs(OUT, exist_ok=True)
-STRENGTH = {'rock': 7.0, 'grass': 4.0, 'dirt': 5.0}
-CONTRAST = {'rock': 0.17, 'grass': 0.16, 'dirt': 0.14}   # deviazione standard della luminosità
+STRENGTH = {'rock': 4.5, 'grass': 2.5, 'dirt': 3.0}   # rilievo morbido, stile illustrato
+CONTRAST = {'rock': 0.11, 'grass': 0.09, 'dirt': 0.09}   # deviazione standard della luminosità
 lum = []
 for n in ['rock', 'grass', 'dirt']:
     h = np.asarray(Image.open(f'{SRC}/{n}-h.png').convert('L')).astype(np.float32) / 255
